@@ -1,0 +1,2174 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0B0C10" />
+  <title>LOOKALIKE STUDIO · 실제 128D AI 얼굴 임베딩 매칭</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- face-api.js (@vladmandic/face-api: ssdMobilenetv1 + faceLandmark68Net + faceRecognitionNet) -->
+  <script defer src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api/dist/face-api.js"></script>
+  <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+  <style>
+    :root {
+      --bg: #0B0C10;
+      --surface: #13161F;
+      --surface-2: #1A1E2A;
+      --border: #252A38;
+      --text: #F4F5F7;
+      --muted: #98A0B3;
+      --accent: #E2BE8E;
+      --accent-strong: #C99B63;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      margin: 0;
+      background: radial-gradient(circle at 50% -10%, rgba(226, 190, 142, 0.09), transparent 45%), var(--bg);
+      color: var(--text);
+      font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
+      overflow-x: hidden;
+    }
+
+    body.modal-open {
+      overflow: hidden;
+    }
+
+    button:focus-visible,
+    input:focus-visible,
+    summary:focus-visible,
+    [tabindex="0"]:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    .accent-gradient {
+      background: linear-gradient(135deg, #F0D7B5 0%, #E2BE8E 50%, #C49358 100%);
+    }
+
+    .dropzone-active {
+      border-color: #E2BE8E !important;
+      background-color: rgba(226, 190, 142, 0.12) !important;
+      transform: scale(1.005);
+    }
+
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .animate-fade-up {
+      animation: fadeUp 0.35s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased selection:bg-[#E2BE8E]/30 selection:text-white">
+  <!-- 상단 네비게이션 -->
+  <header class="sticky top-0 z-30 border-b border-[#252A38]/90 bg-[#0B0C10]/85 backdrop-blur-md">
+    <div class="mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 py-3">
+      <div class="flex min-w-0 items-center gap-2.5">
+        <div class="accent-gradient flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-sm font-black text-[#0B0C10] shadow-md shadow-[#E2BE8E]/20">
+          L
+        </div>
+        <div class="min-w-0">
+          <h1 class="truncate text-sm font-extrabold tracking-tight text-white sm:text-base">LOOKALIKE STUDIO</h1>
+          <p class="truncate text-[11px] text-[#98A0B3]">
+            실제 128D 얼굴 임베딩 <span id="headerDbCount" class="font-bold text-[#E2BE8E]">0</span>명 준비됨
+          </p>
+        </div>
+      </div>
+
+      <div class="flex shrink-0 items-center gap-2">
+        <button
+          id="clearAllPhotosBtn"
+          type="button"
+          class="hidden rounded-xl border border-red-400/35 bg-red-500/10 px-3 py-1.5 text-xs font-bold text-red-200 transition hover:bg-red-500/20 disabled:opacity-50"
+        >
+          사진 모두 삭제
+        </button>
+        <button
+          id="openDbModalBtn"
+          type="button"
+          aria-label="유명인 임베딩 DB 관리 열기"
+          class="rounded-xl border border-[#E2BE8E]/40 bg-[#13161F] px-3 py-1.5 text-xs font-bold text-[#F0D7B5] transition hover:border-[#E2BE8E] hover:bg-[#1A1E2A]"
+        >
+          임베딩 DB 관리
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="mx-auto max-w-4xl space-y-6 px-4 pb-20 pt-6">
+    <!-- AI 모델 및 실제 연예인 임베딩 준비 상태 바 -->
+    <section id="engineStatusBar" class="rounded-2xl border border-[#252A38] bg-[#13161F] px-4 py-3 shadow-lg">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5">
+          <span id="statusDot" class="inline-block h-2.5 w-2.5 animate-pulse rounded-full bg-amber-400"></span>
+          <p id="engineStatusText" class="text-xs font-semibold text-gray-200">
+            face-api.js 신경망 모델(ssdMobilenetv1 · 68 Landmarks · 128D Recognition) 로딩 중...
+          </p>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="engineProgressText" class="text-[11px] font-bold text-[#E2BE8E]">초기화 중</span>
+          <button
+            id="toggleAutoExpandBtn"
+            type="button"
+            class="hidden rounded-lg border border-[#E2BE8E]/40 bg-[#0D1017] px-2.5 py-1 text-[11px] font-bold text-[#F0D7B5] transition hover:border-[#E2BE8E]"
+          >
+            확장 일시정지
+          </button>
+        </div>
+      </div>
+      <div class="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#0B0C10]">
+        <div id="engineProgressBar" class="accent-gradient h-full w-[10%] transition-all duration-300"></div>
+      </div>
+    </section>
+
+    <!-- 멀티 포토 업로드 섹션 -->
+    <section class="rounded-3xl border border-[#252A38] bg-[#13161F]/95 p-5 shadow-2xl shadow-black/40 sm:p-7">
+      <div class="mx-auto max-w-2xl text-center">
+        <span class="inline-flex items-center gap-1.5 rounded-full border border-[#E2BE8E]/30 bg-[#E2BE8E]/10 px-3 py-1 text-[11px] font-bold text-[#E2BE8E]">
+          <span class="h-1.5 w-1.5 rounded-full bg-[#E2BE8E]"></span>
+          실제 128D 딥러닝 임베딩 · 서버 전송 없음 · 100% 로컬 분석
+        </span>
+        <h2 class="mt-3 text-2xl font-black tracking-tight text-white sm:text-3xl">
+          실제 AI 얼굴 벡터로 닮은 국내·해외 유명인 찾기
+        </h2>
+        <p class="mt-2 text-xs leading-relaxed text-[#98A0B3] sm:text-sm">
+          가짜 해시나 밝기 비교 없이 <strong class="font-semibold text-gray-200">face-api.js 128차원 얼굴 특징 벡터</strong>로 한국·해외 실제 유명인 사진과 비교합니다.<br class="hidden sm:inline" />
+          정면 사진 2~3장을 함께 올리면 평균(Centroid) 임베딩으로 정확도가 더욱 높아집니다.
+        </p>
+      </div>
+
+      <!-- 드래그 & 드롭 영역 -->
+      <div
+        id="dropZone"
+        class="mt-5 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#30374A] bg-[#0D1017] px-4 py-7 text-center transition-all duration-200"
+      >
+        <div class="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-[#E2BE8E]/30 bg-[#E2BE8E]/10 text-[#E2BE8E]">
+          <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+          </svg>
+        </div>
+        <p class="text-sm font-bold text-white">여기에 정면 얼굴 사진을 끌어다 놓으세요 (최대 4장 · Ctrl+V 지원)</p>
+        <p class="mt-1 text-xs text-[#98A0B3]">얼굴이 감지되지 않는 사물·풍경 사진은 AI가 자동으로 제외합니다.</p>
+
+        <div class="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+          <label
+            id="photoInputLabel"
+            for="photoInput"
+            tabindex="0"
+            role="button"
+            class="accent-gradient inline-flex cursor-pointer items-center gap-2 rounded-2xl px-5 py-2.5 text-xs font-extrabold text-[#0B0C10] shadow-lg shadow-[#E2BE8E]/15 transition hover:brightness-105"
+          >
+            <span>갤러리에서 사진 선택</span>
+            <input id="photoInput" type="file" accept="image/*" multiple class="sr-only" />
+          </label>
+          <button
+            id="openCameraBtn"
+            type="button"
+            class="rounded-2xl border border-[#32394D] bg-[#1A1E2A] px-4 py-2.5 text-xs font-bold text-gray-100 transition hover:border-[#E2BE8E]/60 hover:bg-[#232838] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            셀카 바로 촬영
+          </button>
+        </div>
+      </div>
+
+      <!-- 업로드된 얼굴 썸네일 스트립 -->
+      <div id="photoStripWrapper" class="mt-5 hidden space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-bold text-white">감지된 얼굴 (<span id="photoCountLabel" class="text-[#E2BE8E]">0</span>/4)</span>
+            <span id="multiPhotoTip" class="rounded-full bg-[#1A1E2A] px-2.5 py-0.5 text-[11px] text-[#98A0B3]">
+              1~2장 더 추가하면 평균 128D 벡터가 더 안정적입니다
+            </span>
+          </div>
+          <span class="text-[11px] text-[#98A0B3]">AI 자동 얼굴 크롭 적용됨</span>
+        </div>
+
+        <div id="photoStrip" class="grid grid-cols-2 gap-3 sm:grid-cols-4"></div>
+
+        <!-- 단일 메인 실행 버튼 -->
+        <div class="pt-1">
+          <button
+            id="runMatchBtn"
+            type="button"
+            class="accent-gradient w-full rounded-2xl px-5 py-3.5 text-sm font-extrabold text-[#0B0C10] shadow-lg shadow-[#E2BE8E]/20 transition hover:brightness-105 active:scale-[0.99] disabled:opacity-50"
+          >
+            내 닮은꼴 연예인 찾기
+          </button>
+        </div>
+      </div>
+
+      <p class="mt-4 text-center text-[11px] leading-relaxed text-[#7B8396]">
+        업로드한 사진은 외부 서버로 전송되지 않고 이 브라우저 메모리에서만 처리됩니다. 본 결과는 재미로 즐기는 엔터테인먼트 참고용입니다.
+      </p>
+    </section>
+
+    <!-- 매칭 결과 섹션 -->
+    <section id="resultSection" class="hidden space-y-5 animate-fade-up">
+      <!-- 필터 바 -->
+      <div class="rounded-3xl border border-[#252A38] bg-[#13161F] p-4 shadow-xl sm:p-5">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#252A38] pb-3.5">
+          <div>
+            <span class="text-[11px] font-bold uppercase tracking-wider text-[#E2BE8E]">MATCH FILTERS</span>
+            <h3 class="text-sm font-extrabold text-white sm:text-base">성별 · 연령대 · 분야 필터</h3>
+          </div>
+
+          <div class="flex items-center gap-2.5 rounded-2xl border border-[#2A3040] bg-[#0D1017] px-3 py-1.5">
+            <span class="text-xs font-bold text-gray-200">인지도 가중</span>
+            <button
+              id="popularityToggleBtn"
+              type="button"
+              role="switch"
+              aria-checked="false"
+              aria-label="인지도 가중치 토글"
+              class="relative inline-flex h-5 w-10 shrink-0 items-center rounded-full bg-[#30374A] transition-colors"
+            >
+              <span id="popularityToggleKnob" class="inline-block h-3.5 w-3.5 translate-x-1 rounded-full bg-[#0B0C10] transition-transform"></span>
+            </button>
+          </div>
+        </div>
+
+        <div class="mt-3.5 space-y-3">
+          <div class="flex flex-wrap items-center gap-4">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="mr-1 text-[11px] font-bold text-[#98A0B3]">지역</span>
+              <div id="regionFilterChips" class="flex flex-wrap gap-1.5"></div>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="mr-1 text-[11px] font-bold text-[#98A0B3]">성별</span>
+              <div id="genderFilterChips" class="flex flex-wrap gap-1.5"></div>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="mr-1 text-[11px] font-bold text-[#98A0B3]">연령대</span>
+              <div id="ageFilterChips" class="flex flex-wrap gap-1.5"></div>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-1.5">
+            <span class="mr-1 shrink-0 text-[11px] font-bold text-[#98A0B3]">분야</span>
+            <div id="categoryFilterChips" class="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TOP 1 히어로 비교 카드 (실제 내 얼굴 vs 실제 연예인 사진) -->
+      <div class="overflow-hidden rounded-3xl border border-[#E2BE8E]/40 bg-gradient-to-br from-[#1A1E2B] via-[#13161F] to-[#0E1017] p-5 shadow-2xl sm:p-6">
+        <div class="flex flex-col items-center gap-5 md:flex-row md:items-stretch">
+          <div class="flex shrink-0 items-center gap-3">
+            <div class="relative h-36 w-28 overflow-hidden rounded-2xl border-2 border-[#E2BE8E]/70 bg-[#0B0C10] shadow-lg sm:h-40 sm:w-32">
+              <img id="heroUserImg" alt="내 얼굴 크롭" class="h-full w-full object-cover" />
+              <span class="absolute bottom-1.5 left-1.5 rounded-md bg-black/75 px-1.5 py-0.5 text-[10px] font-extrabold text-[#E2BE8E]">MY FACE</span>
+            </div>
+
+            <div class="flex flex-col items-center justify-center">
+              <span class="rounded-full border border-[#E2BE8E]/40 bg-[#E2BE8E]/15 px-2.5 py-1 text-xs font-black text-[#E2BE8E]">
+                <span id="heroPercent">0%</span>
+              </span>
+              <span id="heroDistLabel" class="mt-1 text-[10px] font-semibold text-[#98A0B3]">d = -</span>
+            </div>
+
+            <div class="relative h-36 w-28 overflow-hidden rounded-2xl border border-[#32394D] bg-[#161A26] shadow-lg sm:h-40 sm:w-32">
+              <img id="heroCelebImg" alt="닮은꼴 유명인 사진" crossorigin="anonymous" class="h-full w-full object-cover" />
+              <div id="heroCelebFallback" class="hidden h-full w-full flex-col items-center justify-center p-2 text-center">
+                <span id="heroCelebInitial" class="text-2xl font-black text-[#E2BE8E]">-</span>
+              </div>
+              <span class="absolute bottom-1.5 right-1.5 rounded-md bg-black/75 px-1.5 py-0.5 text-[10px] font-bold text-gray-200">TOP 1</span>
+            </div>
+          </div>
+
+          <div class="flex min-w-0 flex-1 flex-col justify-between text-center md:text-left">
+            <div>
+              <div class="flex flex-wrap items-center justify-center gap-1.5 md:justify-start">
+                <span class="rounded-full bg-[#E2BE8E] px-2.5 py-0.5 text-[11px] font-extrabold text-[#0B0C10]">REAL 128D MATCH</span>
+                <span id="heroCatLabel" class="rounded-full border border-[#32394D] bg-[#0D1017] px-2.5 py-0.5 text-[11px] font-semibold text-gray-200">분야</span>
+              </div>
+
+              <h3 id="heroName" class="mt-2.5 text-2xl font-black tracking-tight text-white sm:text-3xl">-</h3>
+              <!-- 직업군 설명 부제목 -->
+              <p id="heroSubtitle" class="mt-0.5 text-xs font-bold text-[#E2BE8E] sm:text-sm">-</p>
+              <p id="heroStory" class="mt-2.5 text-xs leading-relaxed text-gray-200 sm:text-sm">-</p>
+            </div>
+
+            <div class="mt-4 flex flex-wrap items-center justify-center gap-2 md:justify-start">
+              <button
+                id="saveHeroPngBtn"
+                type="button"
+                class="accent-gradient rounded-2xl px-4 py-2.5 text-xs font-extrabold text-[#0B0C10] shadow-md transition hover:brightness-105"
+              >
+                공유용 결과 카드 PNG 저장
+              </button>
+              <span id="heroMetaInfo" class="rounded-xl border border-[#2A3040] bg-[#0D1017] px-3 py-2 text-[11px] text-[#98A0B3]">
+                128D 유클리드 거리 기반
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 닮은꼴 TOP 12 갤러리 -->
+      <div class="rounded-3xl border border-[#252A38] bg-[#13161F] p-4 shadow-xl sm:p-5">
+        <div class="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-sm font-extrabold text-white sm:text-base">실제 임베딩 기준 닮은꼴 TOP 12</h3>
+            <p class="text-[11px] text-[#98A0B3]">카드를 클릭하면 상단 비교 대상과 PNG 공유 카드로 전환됩니다.</p>
+          </div>
+          <span id="galleryCountHint" class="rounded-xl bg-[#0D1017] px-2.5 py-1 text-[11px] font-semibold text-[#E2BE8E]">
+            0명 비교됨
+          </span>
+        </div>
+
+        <div id="lookalikeGrid" class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3"></div>
+      </div>
+
+      <!-- 보조 상세 카드: 68개 랜드마크 기반 실제 얼굴 비율 참고 지표 -->
+      <details class="group rounded-3xl border border-[#252A38] bg-[#13161F] p-4 sm:p-5">
+        <summary class="flex cursor-pointer list-none items-center justify-between gap-2">
+          <div>
+            <span class="text-[11px] font-bold uppercase tracking-wider text-[#98A0B3]">68 LANDMARKS GEOMETRY</span>
+            <h3 class="text-sm font-bold text-white">68개 랜드마크 기반 얼굴 비율 · 대칭 참고 지표</h3>
+          </div>
+          <span class="rounded-xl border border-[#2A3040] bg-[#0D1017] px-2.5 py-1 text-[11px] font-bold text-[#E2BE8E] transition group-open:rotate-180">
+            ▼
+          </span>
+        </summary>
+
+        <div class="mt-4 space-y-3 border-t border-[#252A38] pt-4">
+          <div class="grid grid-cols-3 gap-2.5 text-center">
+            <div class="rounded-2xl border border-[#252A38] bg-[#0D1017] p-3">
+              <p class="text-[11px] text-[#98A0B3]">황금비율 조화도</p>
+              <p id="detailGoldenScore" class="mt-1 text-base font-extrabold text-[#E2BE8E]">-</p>
+            </div>
+            <div class="rounded-2xl border border-[#252A38] bg-[#0D1017] p-3">
+              <p class="text-[11px] text-[#98A0B3]">좌우 대칭 균형</p>
+              <p id="detailSymmetryScore" class="mt-1 text-base font-extrabold text-white">-</p>
+            </div>
+            <div class="rounded-2xl border border-[#252A38] bg-[#0D1017] p-3">
+              <p class="text-[11px] text-[#98A0B3]">얼굴 세로·가로 비</p>
+              <p id="detailAspectRatio" class="mt-1 text-base font-extrabold text-white">-</p>
+            </div>
+          </div>
+          <p id="detailSummaryText" class="rounded-2xl border border-[#252A38] bg-[#0D1017] p-3 text-xs leading-relaxed text-[#98A0B3]">
+            faceLandmark68Net으로 검출한 눈·코·입·턱선 좌표를 바탕으로 계산한 참고용 기하 비율입니다.
+          </p>
+        </div>
+      </details>
+    </section>
+
+    <!-- 하단 기술 참고 문구 -->
+    <footer class="rounded-2xl border border-[#252A38]/80 bg-[#0D1017] px-4 py-3 text-[11px] leading-relaxed text-[#737B8E]">
+      <p>
+        ※ 기술 참고: 브라우저 내에서 <code>face-api.js</code>(ssdMobilenetv1 · faceLandmark68Net · faceRecognitionNet)를 실행해 128차원 얼굴 임베딩을 추출하고,
+        실제 연예인 사진(또는 Node.js <code>@vladmandic/face-api</code> 스크립트로 생성한 <code>celeb_embeddings.json</code>)의 128차원 벡터와 유클리드 거리(Euclidean Distance)로 비교합니다.
+        유클리드 거리가 낮을수록(보통 0.55~0.68 이하) 실제 이목구비 특징이 유사함을 의미합니다.
+      </p>
+    </footer>
+  </main>
+
+  <!-- 카메라 촬영 모달 -->
+  <div id="cameraModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="cameraModalTitle">
+    <div class="w-full max-w-md overflow-hidden rounded-3xl border border-[#252A38] bg-[#13161F] shadow-2xl">
+      <div class="flex items-center justify-between border-b border-[#252A38] px-4 py-3">
+        <h3 id="cameraModalTitle" class="text-sm font-extrabold text-white">셀카 촬영</h3>
+        <button id="closeCameraBtn" type="button" class="rounded-xl border border-[#32394D] px-2.5 py-1 text-xs font-bold text-gray-300 hover:text-white">
+          닫기
+        </button>
+      </div>
+      <div class="relative aspect-[4/3] w-full bg-black">
+        <video id="cameraVideo" autoplay playsinline muted class="h-full w-full object-cover"></video>
+      </div>
+      <div class="p-4">
+        <button id="captureCameraBtn" type="button" class="accent-gradient w-full rounded-2xl py-3 text-xs font-extrabold text-[#0B0C10] disabled:opacity-50">
+          촬영해서 128D 벡터 추출하기
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PNG 공유 카드 미리보기/폴백 모달 -->
+  <div id="pngPreviewModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="pngPreviewTitle">
+    <div class="flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-3xl border border-[#252A38] bg-[#13161F] shadow-2xl">
+      <div class="flex items-center justify-between border-b border-[#252A38] px-4 py-3">
+        <h3 id="pngPreviewTitle" class="text-sm font-extrabold text-white">공유용 결과 카드</h3>
+        <button id="closePngModalBtn" type="button" class="rounded-xl border border-[#32394D] px-2.5 py-1 text-xs font-bold text-gray-300 hover:text-white">
+          닫기
+        </button>
+      </div>
+      <div class="overflow-y-auto p-4 text-center">
+        <img id="pngPreviewImg" alt="닮은꼴 공유 결과 카드" class="mx-auto w-full rounded-2xl border border-[#252A38]" />
+        <p class="mt-3 text-xs leading-relaxed text-[#98A0B3]">
+          인앱 브라우저에서 자동 다운로드가 막힌 경우,<br />
+          <strong class="text-[#E2BE8E]">위 이미지를 길게 눌러 앨범에 저장</strong>해 주세요.
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 임베딩 DB 관리 및 검색 모달 -->
+  <div id="dbModalOverlay" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="dbModalTitle">
+    <div class="flex h-[84vh] w-full max-w-xl flex-col overflow-hidden rounded-3xl border border-[#252A38] bg-[#13161F] shadow-2xl">
+      <div class="flex items-center justify-between border-b border-[#252A38] px-4 py-3.5">
+        <div>
+          <h3 id="dbModalTitle" class="text-sm font-extrabold text-white">
+            실제 128D 임베딩 DB (<span id="modalDbCount" class="text-[#E2BE8E]">0</span>명)
+          </h3>
+          <p class="mt-0.5 text-[11px] text-[#98A0B3]">실제 얼굴 사진에서 추출된 128차원 벡터만 수록됩니다</p>
+        </div>
+        <button id="closeDbModalBtn" type="button" class="rounded-xl border border-[#32394D] bg-[#0D1017] px-3 py-1.5 text-xs font-bold text-gray-300 hover:text-white">
+          닫기
+        </button>
+      </div>
+
+      <div class="space-y-3 border-b border-[#252A38] p-4">
+        <div class="flex flex-wrap items-center gap-2 rounded-xl border border-[#252A38] bg-[#0D1017] p-2.5 text-[11px]">
+          <label
+            for="jsonUploadInput"
+            tabindex="0"
+            role="button"
+            class="cursor-pointer rounded-lg border border-[#E2BE8E]/45 bg-[#E2BE8E]/15 px-2.5 py-1.5 font-bold text-[#F0D7B5] transition hover:bg-[#E2BE8E]/25"
+          >
+            celeb_embeddings.json 불러오기
+            <input id="jsonUploadInput" type="file" accept="application/json,.json" class="sr-only" />
+          </label>
+          <button
+            id="exportJsonBtn"
+            type="button"
+            class="rounded-lg border border-[#32394D] bg-[#13161F] px-2.5 py-1.5 font-bold text-gray-200 transition hover:border-[#E2BE8E]/50"
+          >
+            현재 DB JSON 내보내기
+          </button>
+          <button
+            id="rebuildWikiEmbeddingsBtn"
+            type="button"
+            class="rounded-lg border border-[#32394D] bg-[#13161F] px-2.5 py-1.5 font-bold text-gray-300 transition hover:border-[#E2BE8E]/50"
+          >
+            한국·해외 대량 자동 확장
+          </button>
+        </div>
+
+        <input
+          id="dbSearchInput"
+          type="search"
+          placeholder="이름, 직업군으로 검색 (예: 차은우, 아이유, 마동석, 카리나)"
+          aria-label="임베딩 등록 유명인 검색"
+          class="w-full rounded-xl border border-[#32394D] bg-[#0B0C10] px-3.5 py-2.5 text-sm text-white placeholder-[#6B7280]"
+        />
+        <div id="dbFilterChips" class="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5"></div>
+      </div>
+
+      <div id="dbResultList" class="flex-1 space-y-2 overflow-y-auto p-4"></div>
+    </div>
+  </div>
+
+  <!-- 토스트 알림 -->
+  <div
+    id="toastEl"
+    role="status"
+    aria-live="polite"
+    class="pointer-events-none fixed bottom-6 left-1/2 z-50 -translate-x-1/2 translate-y-4 rounded-2xl border border-[#E2BE8E]/50 bg-[#13161F]/95 px-4 py-2.5 text-center text-xs font-bold text-[#F0D7B5] opacity-0 shadow-2xl transition-all duration-200"
+  ></div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // =========================================================================
+      // 1. 설정 상수 및 한국·해외 실제 사진 기반 대규모 시드 + Wikidata 자동 확장 설정
+      // =========================================================================
+      const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model';
+      const WIKIDATA_ENDPOINT = 'https://query.wikidata.org/sparql';
+      const IDB_NAME = 'LookalikeReal128D_DB';
+      const IDB_STORE = 'embeddings_v2';
+      const MAX_BROWSER_AUTO_TARGET = 2000;
+
+      const REGIONS = [
+        { id: 'all', label: '전체' },
+        { id: 'kr', label: '한국' },
+        { id: 'global', label: '해외' }
+      ];
+
+      const CATEGORIES = [
+        { id: 'all', label: '전체' },
+        { id: 'idol', label: '아이돌·팝스타' },
+        { id: 'actor', label: '배우' },
+        { id: 'rapper', label: '래퍼·힙합' },
+        { id: 'comedy', label: '예능·코미디' },
+        { id: 'creator', label: '크리에이터·모델' },
+        { id: 'star', label: '가수·방송·스포츠' }
+      ];
+
+      const GENDERS = [
+        { id: 'all', label: '전체' },
+        { id: 'M', label: '남성' },
+        { id: 'F', label: '여성' }
+      ];
+
+      const AGE_GROUPS = [
+        { id: 'all', label: '전체' },
+        { id: '20s', label: '10~20대' },
+        { id: '30s', label: '30대' },
+        { id: '40p', label: '40대 이상' }
+      ];
+
+      // [이름, 위키문서명, 언어('ko'|'en'), 분야, 성별, 연령대, 직업군 부제목, 인지도, 지역('kr'|'global')]
+      const WIKI_SEED_CELEBS = [
+        // --- 한국 아이돌 (1~5세대 핵심) ---
+        ['차은우', '차은우', 'ko', 'idol', 'M', '20s', '아스트로 · 배우', 99, 'kr'],
+        ['장원영', '장원영', 'ko', 'idol', 'F', '20s', '아이브(IVE) · 4세대 아이콘', 99, 'kr'],
+        ['카리나', '카리나_(가수)', 'ko', 'idol', 'F', '20s', '에스파(aespa) · 리더', 99, 'kr'],
+        ['안유진', '안유진', 'ko', 'idol', 'F', '20s', '아이브(IVE) · 리더', 98, 'kr'],
+        ['윈터', '윈터_(가수)', 'ko', 'idol', 'F', '20s', '에스파(aespa) · 보컬', 97, 'kr'],
+        ['뷔', '뷔_(가수)', 'ko', 'idol', 'M', '30s', '방탄소년단(BTS)', 99, 'kr'],
+        ['정국', '정국_(가수)', 'ko', 'idol', 'M', '20s', '방탄소년단(BTS)', 99, 'kr'],
+        ['지민', '지민_(1995년)', 'ko', 'idol', 'M', '30s', '방탄소년단(BTS)', 99, 'kr'],
+        ['진', '진_(가수)', 'ko', 'idol', 'M', '30s', '방탄소년단(BTS)', 98, 'kr'],
+        ['제니', '제니_(가수)', 'ko', 'idol', 'F', '30s', '블랙핑크 · 글로벌 아이콘', 99, 'kr'],
+        ['지수', '지수_(가수)', 'ko', 'idol', 'F', '30s', '블랙핑크 · 배우', 98, 'kr'],
+        ['로제', '로제_(가수)', 'ko', 'idol', 'F', '20s', '블랙핑크 · 보컬', 98, 'kr'],
+        ['리사', '리사_(가수)', 'ko', 'idol', 'F', '20s', '블랙핑크 · 글로벌 스타', 99, 'kr'],
+        ['태연', '태연', 'ko', 'idol', 'F', '30s', '소녀시대 · 보컬리스트', 98, 'kr'],
+        ['윤아', '윤아_(가수)', 'ko', 'idol', 'F', '30s', '소녀시대 · 배우', 99, 'kr'],
+        ['지드래곤', '지드래곤', 'ko', 'idol', 'M', '30s', '빅뱅 · 아티스트', 99, 'kr'],
+        ['나연', '나연', 'ko', 'idol', 'F', '30s', '트와이스(TWICE)', 97, 'kr'],
+        ['사나', '사나_(가수)', 'ko', 'idol', 'F', '20s', '트와이스(TWICE)', 97, 'kr'],
+        ['쯔위', '쯔위', 'ko', 'idol', 'F', '20s', '트와이스(TWICE)', 97, 'kr'],
+        ['아이린', '아이린_(가수)', 'ko', 'idol', 'F', '30s', '레드벨벳 · 리더', 98, 'kr'],
+        ['슬기', '슬기_(가수)', 'ko', 'idol', 'F', '30s', '레드벨벳 · 메인댄서', 96, 'kr'],
+        ['백현', '백현', 'ko', 'idol', 'M', '30s', 'EXO · 솔로 아티스트', 97, 'kr'],
+        ['민규', '민규_(가수)', 'ko', 'idol', 'M', '20s', '세븐틴(SEVENTEEN)', 97, 'kr'],
+        ['원빈', '원빈_(2002년)', 'ko', 'idol', 'M', '20s', '라이즈(RIIZE)', 96, 'kr'],
+        ['민지', '민지_(2004년)', 'ko', 'idol', 'F', '20s', '뉴진스(NewJeans)', 98, 'kr'],
+        ['하니', '하니_(2004년)', 'ko', 'idol', 'F', '20s', '뉴진스(NewJeans)', 98, 'kr'],
+        ['해린', '해린_(가수)', 'ko', 'idol', 'F', '20s', '뉴진스(NewJeans)', 97, 'kr'],
+        ['김채원', '김채원_(2000년)', 'ko', 'idol', 'F', '20s', '르세라핌(LE SSERAFIM)', 97, 'kr'],
+        ['사쿠라', '미야와키_사쿠라', 'ko', 'idol', 'F', '20s', '르세라핌(LE SSERAFIM)', 97, 'kr'],
+        ['설윤', '설윤', 'ko', 'idol', 'F', '20s', '엔믹스(NMIXX)', 96, 'kr'],
+        ['미연', '미연', 'ko', 'idol', 'F', '20s', '(여자)아이들', 96, 'kr'],
+        ['우기', '우기_(가수)', 'ko', 'idol', 'F', '20s', '(여자)아이들', 96, 'kr'],
+        ['유나', '유나_(2003년)', 'ko', 'idol', 'F', '20s', '있지(ITZY)', 96, 'kr'],
+
+        // --- 한국 배우 ---
+        ['마동석', '마동석', 'ko', 'actor', 'M', '40p', '대한민국 대표 액션 배우', 99, 'kr'],
+        ['공유', '공유_(배우)', 'ko', 'actor', 'M', '40p', '대한민국 대표 배우', 99, 'kr'],
+        ['박보검', '박보검', 'ko', 'actor', 'M', '30s', '국민 호감 대표 배우', 99, 'kr'],
+        ['송중기', '송중기', 'ko', 'actor', 'M', '40p', '글로벌 주연 배우', 99, 'kr'],
+        ['이병헌', '이병헌', 'ko', 'actor', 'M', '40p', '월드클래스 연기파 배우', 99, 'kr'],
+        ['현빈', '현빈', 'ko', 'actor', 'M', '40p', '대한민국 대표 미남 배우', 99, 'kr'],
+        ['손예진', '손예진', 'ko', 'actor', 'F', '40p', '대한민국 대표 멜로 배우', 99, 'kr'],
+        ['수지', '배수지', 'ko', 'actor', 'F', '30s', '배우 · 가수', 99, 'kr'],
+        ['김지원', '김지원_(배우)', 'ko', 'actor', 'F', '30s', '주연 배우', 98, 'kr'],
+        ['한소희', '한소희', 'ko', 'actor', 'F', '30s', '주연 배우', 98, 'kr'],
+        ['박은빈', '박은빈', 'ko', 'actor', 'F', '30s', '대상 수상 배우', 98, 'kr'],
+        ['김태리', '김태리', 'ko', 'actor', 'F', '30s', '연기파 주연 배우', 98, 'kr'],
+        ['송혜교', '송혜교', 'ko', 'actor', 'F', '40p', '한류 대표 배우', 99, 'kr'],
+        ['전지현', '전지현', 'ko', 'actor', 'F', '40p', '대한민국 대표 배우', 99, 'kr'],
+        ['김고은', '김고은', 'ko', 'actor', 'F', '30s', '천만 영화 주연 배우', 98, 'kr'],
+        ['고윤정', '고윤정', 'ko', 'actor', 'F', '30s', '차세대 주연 배우', 97, 'kr'],
+        ['박서준', '박서준', 'ko', 'actor', 'M', '30s', '글로벌 주연 배우', 98, 'kr'],
+        ['정해인', '정해인', 'ko', 'actor', 'M', '30s', '로맨스 주연 배우', 98, 'kr'],
+        ['김수현', '김수현_(1988년)', 'ko', 'actor', 'M', '30s', '한류 톱 주연 배우', 99, 'kr'],
+        ['이민호', '이민호_(1987년)', 'ko', 'actor', 'M', '30s', '글로벌 한류 배우', 99, 'kr'],
+        ['변우석', '변우석', 'ko', 'actor', 'M', '30s', '대세 주연 배우', 98, 'kr'],
+        ['이도현', '이도현_(1995년)', 'ko', 'actor', 'M', '30s', '연기파 주연 배우', 97, 'kr'],
+        ['송강', '송강_(배우)', 'ko', 'actor', 'M', '30s', '넷플릭스 주연 배우', 97, 'kr'],
+        ['이정재', '이정재', 'ko', 'actor', 'M', '40p', '오징어 게임 글로벌 배우', 99, 'kr'],
+        ['황정민', '황정민', 'ko', 'actor', 'M', '40p', '천만 영화 연기파 배우', 99, 'kr'],
+        ['손석구', '손석구', 'ko', 'actor', 'M', '40p', '개성파 주연 배우', 98, 'kr'],
+        ['최우식', '최우식', 'ko', 'actor', 'M', '30s', '기생충 주연 배우', 98, 'kr'],
+
+        // --- 한국 래퍼 · 예능 · 크리에이터 · 스포츠 ---
+        ['지코', '지코', 'ko', 'rapper', 'M', '30s', '래퍼 · 프로듀서', 98, 'kr'],
+        ['박재범', '박재범', 'ko', 'rapper', 'M', '30s', '힙합 아티스트', 98, 'kr'],
+        ['이영지', '이영지', 'ko', 'rapper', 'F', '20s', '래퍼 · 방송인', 98, 'kr'],
+        ['빈지노', '빈지노', 'ko', 'rapper', 'M', '30s', '래퍼 · 아티스트', 96, 'kr'],
+        ['비비', '비비_(가수)', 'ko', 'rapper', 'F', '20s', '싱어송라이터 · 배우', 97, 'kr'],
+        ['유재석', '유재석', 'ko', 'comedy', 'M', '40p', '대한민국 국민 MC', 99, 'kr'],
+        ['강호동', '강호동', 'ko', 'comedy', 'M', '40p', '국민 MC · 방송인', 99, 'kr'],
+        ['전현무', '전현무', 'ko', 'comedy', 'M', '40p', '대상 수상 MC · 방송인', 98, 'kr'],
+        ['장도연', '장도연', 'ko', 'comedy', 'F', '40p', '코미디언 · MC', 98, 'kr'],
+        ['이수지', '이수지_(희극인)', 'ko', 'comedy', 'F', '40p', '코미디언 · 배우', 96, 'kr'],
+        ['침착맨', '이말년', 'ko', 'creator', 'M', '40p', '유튜버 · 만화가', 98, 'kr'],
+        ['아이유', '아이유', 'ko', 'star', 'F', '30s', '싱어송라이터 · 배우', 99, 'kr'],
+        ['임영웅', '임영웅', 'ko', 'star', 'M', '30s', '대한민국 대표 가수', 99, 'kr'],
+        ['손흥민', '손흥민', 'ko', 'star', 'M', '30s', '축구 국가대표 주장', 99, 'kr'],
+        ['김연아', '김연아', 'ko', 'star', 'F', '30s', '피겨 스케이팅 레전드', 99, 'kr'],
+        ['페이커', '이상혁_(프로게이머)', 'ko', 'star', 'M', '30s', 'e스포츠 전설', 99, 'kr'],
+        ['김연경', '김연경', 'ko', 'star', 'F', '30s', '배구 레전드', 99, 'kr'],
+        ['이강인', '이강인', 'ko', 'star', 'M', '20s', '축구 국가대표', 98, 'kr'],
+
+        // --- 해외 글로벌 핵심 스타 (할리우드 · 팝스타 · 스포츠) ---
+        ['레오나르도 디카프리오', 'Leonardo_DiCaprio', 'en', 'actor', 'M', '40p', '할리우드 아카데미 주연 배우', 99, 'global'],
+        ['티모시 샬라메', 'Timothée_Chalamet', 'en', 'actor', 'M', '30s', '할리우드 글로벌 주연 배우', 99, 'global'],
+        ['톰 홀랜드', 'Tom_Holland', 'en', 'actor', 'M', '30s', '스파이더맨 주연 배우', 99, 'global'],
+        ['톰 크루즈', 'Tom_Cruise', 'en', 'actor', 'M', '40p', '할리우드 액션 레전드', 99, 'global'],
+        ['브래드 피트', 'Brad_Pitt', 'en', 'actor', 'M', '40p', '할리우드 대표 배우', 99, 'global'],
+        ['로버트 다우니 주니어', 'Robert_Downey_Jr.', 'en', 'actor', 'M', '40p', '아이언맨 · 오스카 수상 배우', 99, 'global'],
+        ['크리스 헴스워스', 'Chris_Hemsworth', 'en', 'actor', 'M', '40p', '토르 · 할리우드 배우', 98, 'global'],
+        ['라이언 고슬링', 'Ryan_Gosling', 'en', 'actor', 'M', '40p', '할리우드 주연 배우', 98, 'global'],
+        ['키아누 리브스', 'Keanu_Reeves', 'en', 'actor', 'M', '40p', '존 윅 · 할리우드 배우', 99, 'global'],
+        ['엠마 왓슨', 'Emma_Watson', 'en', 'actor', 'F', '30s', '해리 포터 · 글로벌 배우', 99, 'global'],
+        ['스칼렛 요한슨', 'Scarlett_Johansson', 'en', 'actor', 'F', '40p', '할리우드 글로벌 주연 배우', 99, 'global'],
+        ['젠데이아', 'Zendaya', 'en', 'actor', 'F', '30s', '할리우드 배우 · 패션 아이콘', 99, 'global'],
+        ['앤 해서웨이', 'Anne_Hathaway', 'en', 'actor', 'F', '40p', '할리우드 아카데미 수상 배우', 99, 'global'],
+        ['마고 로비', 'Margot_Robbie', 'en', 'actor', 'F', '30s', '바비 · 할리우드 주연 배우', 99, 'global'],
+        ['안젤리나 졸리', 'Angelina_Jolie', 'en', 'actor', 'F', '40p', '할리우드 대표 배우', 99, 'global'],
+        ['테일러 스위프트', 'Taylor_Swift', 'en', 'idol', 'F', '30s', '글로벌 팝 슈퍼스타', 99, 'global'],
+        ['빌리 아일리시', 'Billie_Eilish', 'en', 'idol', 'F', '20s', '그래미 수상 팝 아티스트', 99, 'global'],
+        ['아리아나 그란데', 'Ariana_Grande', 'en', 'idol', 'F', '30s', '글로벌 팝 디바 · 배우', 99, 'global'],
+        ['두아 리파', 'Dua_Lipa', 'en', 'idol', 'F', '30s', '글로벌 팝 아티스트', 98, 'global'],
+        ['저스틴 비버', 'Justin_Bieber', 'en', 'idol', 'M', '30s', '글로벌 팝 슈퍼스타', 99, 'global'],
+        ['브루노 마스', 'Bruno_Mars', 'en', 'idol', 'M', '40p', '그래미 수상 팝 아티스트', 99, 'global'],
+        ['찰리 푸스', 'Charlie_Puth', 'en', 'idol', 'M', '30s', '글로벌 싱어송라이터', 97, 'global'],
+        ['레이디 가가', 'Lady_Gaga', 'en', 'idol', 'F', '40p', '글로벌 팝 아이콘 · 배우', 99, 'global'],
+        ['리한나', 'Rihanna', 'en', 'idol', 'F', '30s', '글로벌 팝 슈퍼스타', 99, 'global'],
+        ['비욘세', 'Beyoncé', 'en', 'idol', 'F', '40p', '글로벌 팝 레전드', 99, 'global'],
+        ['에미넴', 'Eminem', 'en', 'rapper', 'M', '40p', '글로벌 힙합 레전드', 99, 'global'],
+        ['드레이크', 'Drake_(musician)', 'en', 'rapper', 'M', '30s', '글로벌 힙합 아티스트', 99, 'global'],
+        ['켄드릭 라마', 'Kendrick_Lamar', 'en', 'rapper', 'M', '30s', '퓰리처 · 그래미 수상 래퍼', 98, 'global'],
+        ['크리스티아누 호날두', 'Cristiano_Ronaldo', 'en', 'star', 'M', '40p', '세계 축구 슈퍼스타', 99, 'global'],
+        ['리오넬 메시', 'Lionel_Messi', 'en', 'star', 'M', '30s', '세계 축구 레전드', 99, 'global'],
+        ['킬리안 음바페', 'Kylian_Mbappé', 'en', 'star', 'M', '20s', '프랑스 축구 슈퍼스타', 99, 'global'],
+        ['오타니 쇼헤이', 'Shohei_Ohtani', 'en', 'star', 'M', '30s', 'MLB 글로벌 야구 슈퍼스타', 99, 'global'],
+        ['르브론 제임스', 'LeBron_James', 'en', 'star', 'M', '40p', 'NBA 농구 레전드', 99, 'global'],
+        ['스테판 커리', 'Stephen_Curry', 'en', 'star', 'M', '30s', 'NBA 농구 슈퍼스타', 98, 'global'],
+        ['미스터비스트', 'MrBeast', 'en', 'creator', 'M', '20s', '세계 최대 유튜버 · 크리에이터', 99, 'global']
+      ];
+
+      // 브라우저 직접 Wikidata 대량 확장 프로파일 (한국 + 해외 12개 분야)
+      const BROWSER_WIKIDATA_PROFILES = [
+        { region: 'kr', label: '한국 아이돌·가수', cat: 'idol', subDefault: '대한민국 가수 · 아이돌', qids: ['Q177220', 'Q639669', 'Q10833314'], minSl: 5, limit: 240 },
+        { region: 'kr', label: '한국 배우', cat: 'actor', subDefault: '대한민국 배우', qids: ['Q33999', 'Q10800557', 'Q10798782'], minSl: 5, limit: 280 },
+        { region: 'kr', label: '한국 래퍼·힙합', cat: 'rapper', subDefault: '대한민국 래퍼 · 아티스트', qids: ['Q2252262', 'Q753110'], minSl: 3, limit: 90 },
+        { region: 'kr', label: '한국 예능·코미디', cat: 'comedy', subDefault: '대한민국 예능인 · 방송인', qids: ['Q245068', 'Q947873'], minSl: 3, limit: 90 },
+        { region: 'kr', label: '한국 크리에이터', cat: 'creator', subDefault: '대한민국 크리에이터 · 유튜버', qids: ['Q17125263', 'Q2045208'], minSl: 2, limit: 70 },
+        { region: 'kr', label: '한국 스포츠·스타', cat: 'star', subDefault: '대한민국 스포츠 · 유명인', qids: ['Q2066131', 'Q937857', 'Q10871364'], minSl: 5, limit: 120 },
+        { region: 'global', label: '해외 글로벌 배우', cat: 'actor', subDefault: '글로벌 영화 · 드라마 배우', qids: ['Q33999', 'Q10800557'], minSl: 50, limit: 320 },
+        { region: 'global', label: '해외 글로벌 팝스타', cat: 'idol', subDefault: '글로벌 팝 아티스트 · 가수', qids: ['Q177220', 'Q488205'], minSl: 48, limit: 280 },
+        { region: 'global', label: '해외 래퍼·힙합', cat: 'rapper', subDefault: '글로벌 래퍼 · 힙합 아티스트', qids: ['Q2252262'], minSl: 32, limit: 130 },
+        { region: 'global', label: '해외 코미디언', cat: 'comedy', subDefault: '글로벌 코미디언 · 방송인', qids: ['Q245068', 'Q947873'], minSl: 35, limit: 90 },
+        { region: 'global', label: '해외 크리에이터·모델', cat: 'creator', subDefault: '글로벌 크리에이터 · 모델', qids: ['Q17125263', 'Q4610556'], minSl: 28, limit: 100 },
+        { region: 'global', label: '해외 스포츠 슈퍼스타', cat: 'star', subDefault: '글로벌 스포츠 스타', qids: ['Q937857', 'Q3665646', 'Q2066131'], minSl: 55, limit: 200 }
+      ];
+
+      // =========================================================================
+      // 2. 앱 상태 및 DOM 참조
+      // =========================================================================
+      const state = {
+        modelsReady: false,
+        indexingDb: false,
+        autoExpandPaused: false,
+        extracting: false,
+        celebDb: [],
+        photos: [],
+        filters: {
+          region: 'all',
+          gender: 'all',
+          ageGroup: 'all',
+          category: 'all',
+          popularityBoost: false
+        },
+        lastMatches: [],
+        selectedHeroIndex: 0,
+        dbModalCategory: 'all',
+        cameraStream: null
+      };
+
+      const dom = {
+        headerDbCount: document.getElementById('headerDbCount'),
+        clearAllPhotosBtn: document.getElementById('clearAllPhotosBtn'),
+        openDbModalBtn: document.getElementById('openDbModalBtn'),
+        statusDot: document.getElementById('statusDot'),
+        engineStatusText: document.getElementById('engineStatusText'),
+        engineProgressText: document.getElementById('engineProgressText'),
+        engineProgressBar: document.getElementById('engineProgressBar'),
+        toggleAutoExpandBtn: document.getElementById('toggleAutoExpandBtn'),
+        dropZone: document.getElementById('dropZone'),
+        photoInputLabel: document.getElementById('photoInputLabel'),
+        photoInput: document.getElementById('photoInput'),
+        openCameraBtn: document.getElementById('openCameraBtn'),
+        photoStripWrapper: document.getElementById('photoStripWrapper'),
+        photoCountLabel: document.getElementById('photoCountLabel'),
+        multiPhotoTip: document.getElementById('multiPhotoTip'),
+        photoStrip: document.getElementById('photoStrip'),
+        runMatchBtn: document.getElementById('runMatchBtn'),
+        resultSection: document.getElementById('resultSection'),
+        popularityToggleBtn: document.getElementById('popularityToggleBtn'),
+        popularityToggleKnob: document.getElementById('popularityToggleKnob'),
+        regionFilterChips: document.getElementById('regionFilterChips'),
+        genderFilterChips: document.getElementById('genderFilterChips'),
+        ageFilterChips: document.getElementById('ageFilterChips'),
+        categoryFilterChips: document.getElementById('categoryFilterChips'),
+        heroUserImg: document.getElementById('heroUserImg'),
+        heroPercent: document.getElementById('heroPercent'),
+        heroDistLabel: document.getElementById('heroDistLabel'),
+        heroCelebImg: document.getElementById('heroCelebImg'),
+        heroCelebFallback: document.getElementById('heroCelebFallback'),
+        heroCelebInitial: document.getElementById('heroCelebInitial'),
+        heroCatLabel: document.getElementById('heroCatLabel'),
+        heroName: document.getElementById('heroName'),
+        heroSubtitle: document.getElementById('heroSubtitle'),
+        heroStory: document.getElementById('heroStory'),
+        saveHeroPngBtn: document.getElementById('saveHeroPngBtn'),
+        heroMetaInfo: document.getElementById('heroMetaInfo'),
+        galleryCountHint: document.getElementById('galleryCountHint'),
+        lookalikeGrid: document.getElementById('lookalikeGrid'),
+        detailGoldenScore: document.getElementById('detailGoldenScore'),
+        detailSymmetryScore: document.getElementById('detailSymmetryScore'),
+        detailAspectRatio: document.getElementById('detailAspectRatio'),
+        detailSummaryText: document.getElementById('detailSummaryText'),
+        cameraModal: document.getElementById('cameraModal'),
+        closeCameraBtn: document.getElementById('closeCameraBtn'),
+        cameraVideo: document.getElementById('cameraVideo'),
+        captureCameraBtn: document.getElementById('captureCameraBtn'),
+        pngPreviewModal: document.getElementById('pngPreviewModal'),
+        closePngModalBtn: document.getElementById('closePngModalBtn'),
+        pngPreviewImg: document.getElementById('pngPreviewImg'),
+        dbModalOverlay: document.getElementById('dbModalOverlay'),
+        modalDbCount: document.getElementById('modalDbCount'),
+        closeDbModalBtn: document.getElementById('closeDbModalBtn'),
+        jsonUploadInput: document.getElementById('jsonUploadInput'),
+        exportJsonBtn: document.getElementById('exportJsonBtn'),
+        rebuildWikiEmbeddingsBtn: document.getElementById('rebuildWikiEmbeddingsBtn'),
+        dbSearchInput: document.getElementById('dbSearchInput'),
+        dbFilterChips: document.getElementById('dbFilterChips'),
+        dbResultList: document.getElementById('dbResultList'),
+        toastEl: document.getElementById('toastEl')
+      };
+
+      let toastTimer = null;
+
+      function showToast(msg) {
+        if (!dom.toastEl) return;
+        dom.toastEl.textContent = msg;
+        dom.toastEl.classList.remove('opacity-0', 'translate-y-4');
+        dom.toastEl.classList.add('opacity-100', 'translate-y-0');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          dom.toastEl.classList.add('opacity-0', 'translate-y-4');
+          dom.toastEl.classList.remove('opacity-100', 'translate-y-0');
+        }, 2800);
+      }
+
+      // =========================================================================
+      // 4. face-api.js 모델 로드 및 IndexedDB 영구 캐시 + 대규모 128D 자동 확장
+      // =========================================================================
+      function openIdb() {
+        return new Promise((resolve, reject) => {
+          if (!('indexedDB' in window)) return reject(new Error('IndexedDB 미지원'));
+          const req = indexedDB.open(IDB_NAME, 1);
+          req.onupgradeneeded = (e) => {
+            const db = e.target.result;
+            if (!db.objectStoreNames.contains(IDB_STORE)) {
+              db.createObjectStore(IDB_STORE, { keyPath: 'key' });
+            }
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+      }
+
+      async function saveDbToCache() {
+        try {
+          const db = await openIdb();
+          const serializable = state.celebDb.map((c) => ({
+            ...c,
+            descriptor: Array.from(c.descriptor, (v) => Number(v.toFixed(5)))
+          }));
+          await new Promise((resolve, reject) => {
+            const tx = db.transaction(IDB_STORE, 'readwrite');
+            tx.objectStore(IDB_STORE).put({ key: 'all_celebs', items: serializable, updatedAt: Date.now() });
+            tx.oncomplete = resolve;
+            tx.onerror = () => reject(tx.error);
+          });
+          db.close();
+        } catch (_) {
+          // IndexedDB 실패 시 무시
+        }
+      }
+
+      async function tryLoadIdbCache() {
+        try {
+          const db = await openIdb();
+          const record = await new Promise((resolve, reject) => {
+            const tx = db.transaction(IDB_STORE, 'readonly');
+            const req = tx.objectStore(IDB_STORE).get('all_celebs');
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+          });
+          db.close();
+          if (record && Array.isArray(record.items)) {
+            const normalized = normalizeEmbeddingRecords(record.items);
+            if (normalized.length > 0) {
+              state.celebDb = normalized;
+              updateDbCountUi();
+              return true;
+            }
+          }
+        } catch (_) {
+          return false;
+        }
+        return false;
+      }
+
+      async function waitForFaceApi(timeoutMs = 15000) {
+        const start = Date.now();
+        while (typeof window.faceapi === 'undefined') {
+          if (Date.now() - start > timeoutMs) {
+            throw new Error('face-api.js 스크립트를 불러오지 못했습니다.');
+          }
+          await new Promise((r) => setTimeout(r, 120));
+        }
+      }
+
+      async function loadAiModels() {
+        await waitForFaceApi();
+        updateEngineStatus('1/3 얼굴 검출 모델(ssdMobilenetv1) 로딩 중...', '20%', 20);
+        await faceapi.nets.ssdMobilenetv1.loadFromUri(MODEL_URL);
+
+        updateEngineStatus('2/3 68개 랜드마크 모델(faceLandmark68Net) 로딩 중...', '45%', 45);
+        await faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL);
+
+        updateEngineStatus('3/3 128D 얼굴 임베딩 모델(faceRecognitionNet) 로딩 중...', '70%', 70);
+        await faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL);
+
+        state.modelsReady = true;
+      }
+
+      function normalizeEmbeddingRecords(rawList) {
+        const valid = [];
+        for (const item of rawList || []) {
+          if (!item || !item.name || !Array.isArray(item.descriptor) || item.descriptor.length !== 128) {
+            continue;
+          }
+          valid.push({
+            qid: item.qid || '',
+            name: String(item.name),
+            cat: item.cat || 'star',
+            gender: item.gender === 'F' ? 'F' : 'M',
+            ageGroup: item.ageGroup || '30s',
+            sub: item.sub || '유명인',
+            pop: Number(item.pop) || 90,
+            region: item.region === 'global' ? 'global' : 'kr',
+            imageUrl: item.imageUrl || '',
+            descriptor: new Float32Array(item.descriptor),
+            source: item.source || 'json-128d'
+          });
+        }
+        return valid;
+      }
+
+      async function tryLoadHostedJson() {
+        try {
+          const res = await fetch('./celeb_embeddings.json', { cache: 'no-cache' });
+          if (!res.ok) return false;
+          const data = await res.json();
+          const list = Array.isArray(data) ? data : data.celebrities;
+          const normalized = normalizeEmbeddingRecords(list);
+          if (normalized.length > 0) {
+            state.celebDb = normalized;
+            updateDbCountUi();
+            updateEngineStatus(
+              `celeb_embeddings.json 로드 완료 (${normalized.length.toLocaleString('ko-KR')}명의 실제 128D 벡터 준비됨)`,
+              '준비 완료',
+              100,
+              'ready'
+            );
+            return true;
+          }
+        } catch (_) {
+          // 파일이 없으면 브라우저 자동 확장 파이프라인으로 진행
+        }
+        return false;
+      }
+
+      function birthYearToAgeGroup(birthYear) {
+        const year = Number(birthYear);
+        if (!year || Number.isNaN(year)) return '30s';
+        const age = new Date().getFullYear() - year;
+        if (age < 30) return '20s';
+        if (age < 40) return '30s';
+        return '40p';
+      }
+
+      function toWikimediaThumb(rawUrl) {
+        if (!rawUrl) return '';
+        const httpsUrl = rawUrl.replace(/^http:\/\//i, 'https://');
+        if (httpsUrl.includes('Special:FilePath/')) {
+          return httpsUrl.includes('?') ? httpsUrl : `${httpsUrl}?width=420`;
+        }
+        return httpsUrl;
+      }
+
+      async function waitWhilePausedOrBusy() {
+        while (state.autoExpandPaused || state.extracting) {
+          await new Promise((r) => setTimeout(r, 250));
+        }
+      }
+
+      async function extractDescriptorFromImageUrl(imageUrl) {
+        const img = await loadCorsImage(imageUrl);
+        const detections = await faceapi
+          .detectAllFaces(img, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.42 }))
+          .withFaceLandmarks()
+          .withFaceDescriptors();
+
+        if (!detections || detections.length === 0) return null;
+        detections.sort((a, b) => (b.detection.box.width * b.detection.box.height) - (a.detection.box.width * a.detection.box.height));
+        return new Float32Array(detections[0].descriptor);
+      }
+
+      async function queryBrowserWikidataProfile(profile) {
+        const occValues = profile.qids.map((q) => `wd:${q}`).join(' ');
+        const countryClause = profile.region === 'kr' ? '?person wdt:P27 wd:Q884 .' : '';
+        const sparql = `
+SELECT ?person ?personLabel ?personDesc ?image ?gender ?birthYear ?sitelinks WHERE {
+  {
+    SELECT ?person (SAMPLE(?img) AS ?image) (SAMPLE(?g) AS ?gender) (YEAR(SAMPLE(?dob)) AS ?birthYear) (SAMPLE(?sl) AS ?sitelinks) WHERE {
+      VALUES ?occ { ${occValues} }
+      ?person wdt:P31 wd:Q5 ;
+              wdt:P106 ?occ ;
+              wdt:P18 ?img ;
+              wikibase:sitelinks ?sl .
+      ${countryClause}
+      FILTER(?sl >= ${profile.minSl})
+      OPTIONAL { ?person wdt:P21 ?g . }
+      OPTIONAL { ?person wdt:P569 ?dob . }
+      FILTER(!BOUND(?dob) || YEAR(?dob) >= 1950)
+    }
+    GROUP BY ?person
+    ORDER BY DESC(?sitelinks)
+    LIMIT ${profile.limit}
+  }
+  SERVICE wikibase:label {
+    bd:serviceParam wikibase:language "ko,en" .
+    ?person rdfs:label ?personLabel .
+    ?person schema:description ?personDesc .
+  }
+}
+ORDER BY DESC(?sitelinks)
+`;
+        try {
+          const url = `${WIKIDATA_ENDPOINT}?format=json&query=${encodeURIComponent(sparql)}`;
+          const res = await fetch(url, { headers: { Accept: 'application/sparql-results+json' } });
+          if (!res.ok) return [];
+          const data = await res.json();
+          const rows = (data && data.results && data.results.bindings) || [];
+          const list = [];
+          for (const row of rows) {
+            const qid = ((row.person && row.person.value) || '').split('/').pop();
+            const name = row.personLabel && row.personLabel.value;
+            const rawImg = row.image && row.image.value;
+            if (!qid || !name || !rawImg || /^Q\d+$/.test(name)) continue;
+            if (/\.(svg|tif|tiff|gif|ogv|webm|pdf)$/i.test(rawImg)) continue;
+
+            const genderUri = (row.gender && row.gender.value) || '';
+            const gender = genderUri.endsWith('/Q6581072') ? 'F' : 'M';
+            const sl = Number(row.sitelinks && row.sitelinks.value) || profile.minSl;
+            const desc = ((row.personDesc && row.personDesc.value) || '').trim();
+            list.push({
+              qid,
+              name,
+              cat: profile.cat,
+              gender,
+              ageGroup: birthYearToAgeGroup(row.birthYear && row.birthYear.value),
+              sub: desc && desc.length <= 40 ? desc : profile.subDefault,
+              pop: Math.min(99, Math.max(76, Math.round(72 + Math.log2(sl + 1) * 4.2))),
+              region: profile.region,
+              imageUrl: toWikimediaThumb(rawImg)
+            });
+          }
+          return list;
+        } catch (_) {
+          return [];
+        }
+      }
+
+      // 1단계: 핵심 시드 110+명 고속 추출 -> 2단계: Wikidata 한국+해외 최대 2,000명 백그라운드 자동 확장
+      async function runAutoExpansionPipeline(forceRebuild = false) {
+        if (state.indexingDb) return;
+        state.indexingDb = true;
+        state.autoExpandPaused = false;
+        dom.toggleAutoExpandBtn.classList.remove('hidden');
+        dom.toggleAutoExpandBtn.textContent = '확장 일시정지';
+
+        if (forceRebuild) {
+          state.celebDb = [];
+          updateDbCountUi();
+        }
+
+        const seenNames = new Set(state.celebDb.map((c) => c.name.toLowerCase()));
+        const seenQids = new Set(state.celebDb.map((c) => c.qid).filter(Boolean));
+        let newlyAdded = 0;
+
+        // --- 1단계: 한국·해외 핵심 시드(110+명) 우선 추출 ---
+        const missingSeeds = WIKI_SEED_CELEBS.filter((s) => !seenNames.has(s[0].toLowerCase()));
+        for (let i = 0; i < missingSeeds.length; i++) {
+          await waitWhilePausedOrBusy();
+          const [name, wikiTitle, lang, cat, gender, ageGroup, sub, pop, region] = missingSeeds[i];
+          const pct = Math.min(96, Math.round(70 + ((i + 1) / Math.max(1, missingSeeds.length)) * 22));
+          updateEngineStatus(
+            `한국·해외 핵심 스타 128D 추출 중 (${name}) — 지금 바로 사진 업로드 가능!`,
+            `현재 ${state.celebDb.length}명 준비됨`,
+            pct,
+            state.celebDb.length >= 20 ? 'ready' : 'loading'
+          );
+
+          try {
+            const apiUrl = `https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(wikiTitle)}`;
+            const res = await fetch(apiUrl);
+            if (!res.ok) continue;
+            const json = await res.json();
+            const imageUrl = (json.thumbnail && json.thumbnail.source) || (json.originalimage && json.originalimage.source);
+            if (!imageUrl || /\.(svg|tif|tiff|gif)$/i.test(imageUrl)) continue;
+
+            const descriptor = await extractDescriptorFromImageUrl(imageUrl);
+            if (!descriptor) continue;
+
+            state.celebDb.push({
+              qid: '',
+              name,
+              cat,
+              gender,
+              ageGroup,
+              sub,
+              pop,
+              region,
+              imageUrl,
+              descriptor,
+              source: `wiki-seed-${region}`
+            });
+            seenNames.add(name.toLowerCase());
+            newlyAdded++;
+            updateDbCountUi();
+
+            if (newlyAdded % 10 === 0) {
+              await saveDbToCache();
+            }
+          } catch (_) {
+            // 개별 인물 실패 시 건너뜀
+          }
+          await new Promise((r) => setTimeout(r, 30));
+        }
+
+        if (newlyAdded > 0) await saveDbToCache();
+
+        // --- 2단계: Wikidata 한국+해외 대량 자동 확장 (최대 MAX_BROWSER_AUTO_TARGET명) ---
+        if (state.celebDb.length < MAX_BROWSER_AUTO_TARGET) {
+          for (let pIdx = 0; pIdx < BROWSER_WIKIDATA_PROFILES.length; pIdx++) {
+            if (state.celebDb.length >= MAX_BROWSER_AUTO_TARGET) break;
+            await waitWhilePausedOrBusy();
+
+            const profile = BROWSER_WIKIDATA_PROFILES[pIdx];
+            updateEngineStatus(
+              `Wikidata 대량 확장 중: ${profile.label} 후보 조회 중...`,
+              `현재 ${state.celebDb.length.toLocaleString('ko-KR')}명 준비됨`,
+              Math.min(99, Math.round((state.celebDb.length / MAX_BROWSER_AUTO_TARGET) * 100)),
+              'ready'
+            );
+
+            const candidates = await queryBrowserWikidataProfile(profile);
+            for (let cIdx = 0; cIdx < candidates.length; cIdx++) {
+              if (state.celebDb.length >= MAX_BROWSER_AUTO_TARGET) break;
+              await waitWhilePausedOrBusy();
+
+              const c = candidates[cIdx];
+              if (seenQids.has(c.qid) || seenNames.has(c.name.toLowerCase())) continue;
+
+              try {
+                const descriptor = await extractDescriptorFromImageUrl(c.imageUrl);
+                if (!descriptor) continue;
+
+                state.celebDb.push({
+                  ...c,
+                  descriptor,
+                  source: `wikidata-live-${c.region}`
+                });
+                seenQids.add(c.qid);
+                seenNames.add(c.name.toLowerCase());
+                newlyAdded++;
+                updateDbCountUi();
+
+                updateEngineStatus(
+                  `백그라운드 128D 자동 확장 중 (${profile.label}: ${c.name})`,
+                  `현재 ${state.celebDb.length.toLocaleString('ko-KR')}명 준비됨`,
+                  Math.min(99, Math.round((state.celebDb.length / MAX_BROWSER_AUTO_TARGET) * 100)),
+                  'ready'
+                );
+
+                if (newlyAdded % 15 === 0) {
+                  await saveDbToCache();
+                }
+              } catch (_) {
+                // 이미지/얼굴 검출 실패 시 건너뜀
+              }
+              await new Promise((r) => setTimeout(r, 40));
+            }
+          }
+        }
+
+        await saveDbToCache();
+        state.indexingDb = false;
+        dom.toggleAutoExpandBtn.classList.add('hidden');
+        updateEngineStatus(
+          `한국·해외 실제 128D 임베딩 준비 완료 (총 ${state.celebDb.length.toLocaleString('ko-KR')}명 저장됨)`,
+          '준비 완료',
+          100,
+          'ready'
+        );
+        renderDbModalList();
+      }
+
+      function updateEngineStatus(text, progressLabel, percent, tone = 'loading') {
+        dom.engineStatusText.textContent = text;
+        dom.engineProgressText.textContent = progressLabel;
+        dom.engineProgressBar.style.width = `${Math.max(4, Math.min(100, percent))}%`;
+
+        dom.statusDot.className = 'inline-block h-2.5 w-2.5 rounded-full';
+        if (tone === 'ready') {
+          dom.statusDot.classList.add('bg-emerald-400');
+        } else if (tone === 'error') {
+          dom.statusDot.classList.add('bg-red-400');
+        } else {
+          dom.statusDot.classList.add('bg-amber-400', 'animate-pulse');
+        }
+      }
+
+      function getCategoryLabel(catId) {
+        const found = CATEGORIES.find((c) => c.id === catId);
+        return found ? found.label : '유명인';
+      }
+
+      function updateDbCountUi() {
+        const count = state.celebDb.length;
+        dom.headerDbCount.textContent = count.toLocaleString('ko-KR');
+        dom.modalDbCount.textContent = count.toLocaleString('ko-KR');
+      }
+
+      function loadCorsImage(url) {
+        return new Promise((resolve, reject) => {
+          const img = new Image();
+          img.crossOrigin = 'anonymous';
+          img.onload = () => resolve(img);
+          img.onerror = () => reject(new Error('이미지 로드 실패'));
+          img.src = url;
+        });
+      }
+
+      function computeEuclideanDistance(vecA, vecB) {
+        let sum = 0;
+        for (let i = 0; i < 128; i++) {
+          const diff = vecA[i] - vecB[i];
+          sum += diff * diff;
+        }
+        return Math.sqrt(sum);
+      }
+
+      // 유클리드 거리(d)를 직관적인 유사도(%)로 환산
+      function distanceToPercent(distance) {
+        const score = Math.round(Math.max(12, Math.min(99, (1.12 - distance) / 0.72 * 100)));
+        return score;
+      }
+
+      function computeAverageDescriptor(photos) {
+        const avg = new Float32Array(128);
+        for (const p of photos) {
+          for (let i = 0; i < 128; i++) {
+            avg[i] += p.descriptor[i];
+          }
+        }
+        for (let i = 0; i < 128; i++) {
+          avg[i] /= photos.length;
+        }
+        return avg;
+      }
+
+      // 68개 랜드마크 기반 기하 비율 계산 (보조 참고 지표용)
+      function computeLandmarkMetrics(landmarks, box) {
+        try {
+          const pts = landmarks.positions;
+          const leftEye = landmarks.getLeftEye();
+          const rightEye = landmarks.getRightEye();
+          const nose = landmarks.getNose();
+          const mouth = landmarks.getMouth();
+
+          const avgPt = (arr) => ({
+            x: arr.reduce((s, p) => s + p.x, 0) / arr.length,
+            y: arr.reduce((s, p) => s + p.y, 0) / arr.length
+          });
+
+          const le = avgPt(leftEye);
+          const re = avgPt(rightEye);
+          const eyeMidX = (le.x + re.x) / 2;
+          const eyeDist = Math.hypot(re.x - le.x, re.y - le.y) || 1;
+          const noseTip = nose[3] || avgPt(nose);
+          const mouthCenter = avgPt(mouth);
+
+          const faceRatio = box.height / Math.max(1, box.width);
+          const goldenDiff = Math.abs(faceRatio - 1.38);
+          const goldenScore = Math.round(Math.max(72, Math.min(98, 96 - goldenDiff * 24)));
+
+          const noseOffset = Math.abs(noseTip.x - eyeMidX) / eyeDist;
+          const mouthOffset = Math.abs(mouthCenter.x - eyeMidX) / eyeDist;
+          const eyeTilt = Math.abs(re.y - le.y) / eyeDist;
+          const symmetryScore = Math.round(
+            Math.max(76, Math.min(99, 98 - (noseOffset * 28 + mouthOffset * 24 + eyeTilt * 32)))
+          );
+
+          // 턱선 기준 세로/가로 비
+          const jawWidth = Math.hypot(pts[16].x - pts[0].x, pts[16].y - pts[0].y) || box.width;
+          const aspectRatio = (box.height / Math.max(1, jawWidth)).toFixed(2);
+
+          return { goldenScore, symmetryScore, aspectRatio };
+        } catch (_) {
+          return { goldenScore: 88, symmetryScore: 91, aspectRatio: '1.35' };
+        }
+      }
+
+      // =========================================================================
+      // 5. 사용자 사진 얼굴 검출(최대 얼굴 1개), 크롭, 순차 추출
+      // =========================================================================
+      function cropDetectedFace(img, box) {
+        const padX = box.width * 0.28;
+        const padY = box.height * 0.34;
+        const sx = Math.max(0, box.x - padX);
+        const sy = Math.max(0, box.y - padY * 1.1);
+        const sw = Math.min(img.width - sx, box.width + padX * 2);
+        const sh = Math.min(img.height - sy, box.height + padY * 2.1);
+
+        const canvas = document.createElement('canvas');
+        canvas.width = 256;
+        canvas.height = 256;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#0B0C10';
+        ctx.fillRect(0, 0, 256, 256);
+
+        const scale = Math.max(256 / sw, 256 / sh);
+        const dw = sw * scale;
+        const dh = sh * scale;
+        ctx.drawImage(img, sx, sy, sw, sh, (256 - dw) / 2, (256 - dh) / 2, dw, dh);
+        return canvas.toDataURL('image/jpeg', 0.92);
+      }
+
+      // 추출 진행 중 중복 클릭 및 동시 업로드 방지 잠금 제어
+      function setExtractionLock(locked) {
+        state.extracting = locked;
+        dom.photoInput.disabled = locked;
+        dom.openCameraBtn.disabled = locked;
+        dom.runMatchBtn.disabled = locked;
+        dom.clearAllPhotosBtn.disabled = locked;
+        dom.captureCameraBtn.disabled = locked;
+
+        dom.photoInputLabel.classList.toggle('pointer-events-none', locked);
+        dom.photoInputLabel.classList.toggle('opacity-50', locked);
+        dom.dropZone.classList.toggle('opacity-70', locked);
+        dom.runMatchBtn.textContent = locked
+          ? '128D 얼굴 특징 추출 중...'
+          : '내 닮은꼴 연예인 찾기';
+      }
+
+      function readFileAsImage(file) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+            const img = new Image();
+            img.onload = () => resolve(img);
+            img.onerror = () => reject(new Error('이미지 디코딩 실패'));
+            img.src = ev.target.result;
+          };
+          reader.onerror = () => reject(new Error('파일 읽기 실패'));
+          reader.readAsDataURL(file);
+        });
+      }
+
+      // detectAllFaces로 모든 얼굴을 찾은 뒤 바운딩 박스가 가장 큰 얼굴 1개 선택
+      async function processUserImage(img, currentIdx = 1, totalCount = 1) {
+        if (!state.modelsReady) {
+          showToast('AI 모델 로딩이 완료될 때까지 잠시만 기다려 주세요.');
+          return false;
+        }
+        if (state.photos.length >= 4) {
+          showToast('최대 4장까지 함께 분석할 수 있습니다.');
+          return false;
+        }
+
+        const progressLabel = totalCount > 1 ? ` (${currentIdx}/${totalCount})` : '';
+        showToast(`얼굴 검출 및 128D 벡터 추출 중...${progressLabel}`);
+        try {
+          const detections = await faceapi
+            .detectAllFaces(img, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.45 }))
+            .withFaceLandmarks()
+            .withFaceDescriptors();
+
+          if (!detections || detections.length === 0) {
+            showToast(`얼굴이 감지되지 않은 사진${progressLabel}은 제외되었습니다.`);
+            return false;
+          }
+
+          detections.sort((a, b) => {
+            const areaA = a.detection.box.width * a.detection.box.height;
+            const areaB = b.detection.box.width * b.detection.box.height;
+            return areaB - areaA;
+          });
+          const largest = detections[0];
+          if (!largest || !largest.descriptor) {
+            return false;
+          }
+
+          const cropDataUrl = cropDetectedFace(img, largest.detection.box);
+          const metrics = computeLandmarkMetrics(largest.landmarks, largest.detection.box);
+
+          state.photos.push({
+            id: Date.now() + Math.random(),
+            cropDataUrl,
+            descriptor: new Float32Array(largest.descriptor),
+            metrics
+          });
+
+          renderPhotoStrip();
+          return true;
+        } catch (err) {
+          console.error(err);
+          showToast(`얼굴 특징 추출 중 오류${progressLabel}가 발생했습니다.`);
+          return false;
+        }
+      }
+
+      // 여러 장 업로드 시 동시 실행되지 않도록 for...of + await로 한 장씩 순차 추출
+      async function handleFiles(fileList) {
+        if (state.extracting) {
+          showToast('이미 얼굴 특징을 추출 중입니다. 잠시만 기다려 주세요.');
+          return;
+        }
+        if (!state.modelsReady) {
+          showToast('AI 모델 로딩이 완료될 때까지 잠시만 기다려 주세요.');
+          return;
+        }
+
+        const files = Array.from(fileList || []).filter((f) => f.type && f.type.startsWith('image/'));
+        if (files.length === 0) {
+          showToast('이미지 파일(JPG, PNG, WEBP)만 업로드할 수 있습니다.');
+          return;
+        }
+
+        const remain = 4 - state.photos.length;
+        if (remain <= 0) {
+          showToast('최대 4장까지 함께 분석할 수 있습니다.');
+          return;
+        }
+
+        const targets = files.slice(0, remain);
+        setExtractionLock(true);
+        let successCount = 0;
+
+        try {
+          for (let i = 0; i < targets.length; i++) {
+            try {
+              const img = await readFileAsImage(targets[i]);
+              const ok = await processUserImage(img, i + 1, targets.length);
+              if (ok) successCount++;
+            } catch (_) {
+              showToast(`${i + 1}번째 이미지를 불러오지 못했습니다.`);
+            }
+          }
+
+          if (successCount > 0) {
+            showToast(`실제 128D 얼굴 특징 ${successCount}장 추출 완료! (총 ${state.photos.length}장)`);
+          }
+        } finally {
+          setExtractionLock(false);
+        }
+      }
+
+      function renderPhotoStrip() {
+        const count = state.photos.length;
+        dom.photoCountLabel.textContent = String(count);
+        dom.photoStripWrapper.classList.toggle('hidden', count === 0);
+        dom.clearAllPhotosBtn.classList.toggle('hidden', count === 0);
+
+        if (count === 1) {
+          dom.multiPhotoTip.textContent = '1~2장 더 추가하면 평균 128D 벡터가 더 안정적입니다';
+        } else if (count >= 2) {
+          dom.multiPhotoTip.textContent = `${count}장 평균(Centroid) 128D 임베딩으로 분석합니다`;
+        }
+
+        dom.photoStrip.innerHTML = '';
+        state.photos.forEach((p, idx) => {
+          const card = document.createElement('div');
+          card.className = 'group relative overflow-hidden rounded-2xl border border-[#2A3040] bg-[#0D1017]';
+          card.innerHTML = `
+            <div class="aspect-square w-full overflow-hidden">
+              <img src="${p.cropDataUrl}" alt="감지된 얼굴 ${idx + 1}" class="h-full w-full object-cover" />
+            </div>
+            <div class="flex items-center justify-between px-2.5 py-1.5 text-[11px]">
+              <span class="font-bold text-[#E2BE8E]">FACE #${idx + 1}</span>
+              <button
+                type="button"
+                data-remove-id="${p.id}"
+                aria-label="사진 ${idx + 1} 삭제"
+                class="rounded-md bg-red-500/15 px-1.5 py-0.5 text-[10px] font-bold text-red-200 hover:bg-red-500/30"
+              >삭제</button>
+            </div>
+          `;
+          card.querySelector('[data-remove-id]').addEventListener('click', () => {
+            if (state.extracting) return;
+            state.photos = state.photos.filter((item) => item.id !== p.id);
+            renderPhotoStrip();
+            if (state.photos.length === 0) {
+              dom.resultSection.classList.add('hidden');
+            }
+          });
+          dom.photoStrip.appendChild(card);
+        });
+      }
+
+      // =========================================================================
+      // 6. 128D 유클리드 거리 매칭 및 결과 렌더링
+      // =========================================================================
+      function runMatching(scrollToResult = true) {
+        if (state.photos.length === 0) {
+          showToast('먼저 얼굴 사진을 1장 이상 올려주세요.');
+          return;
+        }
+        if (state.celebDb.length === 0) {
+          showToast('비교할 128D 유명인 DB가 아직 준비되지 않았습니다. 잠시만 기다려 주세요.');
+          return;
+        }
+
+        const userCentroid = computeAverageDescriptor(state.photos);
+        const { region, gender, ageGroup, category, popularityBoost } = state.filters;
+
+        const filtered = state.celebDb.filter((c) => {
+          if (region !== 'all' && c.region !== region) return false;
+          if (gender !== 'all' && c.gender !== gender) return false;
+          if (ageGroup !== 'all' && c.ageGroup !== ageGroup) return false;
+          if (category !== 'all' && c.cat !== category) return false;
+          return true;
+        });
+
+        const pool = filtered.length > 0 ? filtered : state.celebDb;
+        const scored = pool.map((celeb) => {
+          const dist = computeEuclideanDistance(userCentroid, celeb.descriptor);
+          const percent = distanceToPercent(dist);
+          const popBonus = popularityBoost ? ((celeb.pop - 90) / 100) * 0.035 : 0;
+          const sortScore = dist - popBonus;
+          return { celeb, dist, percent, sortScore };
+        });
+
+        scored.sort((a, b) => a.sortScore - b.sortScore);
+        state.lastMatches = scored.slice(0, 12);
+        state.selectedHeroIndex = 0;
+
+        renderResults(pool.length, filtered.length === 0);
+        dom.resultSection.classList.remove('hidden');
+
+        if (scrollToResult) {
+          dom.resultSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }
+
+      function buildMatchStory(match) {
+        const { celeb, dist, percent } = match;
+        const photoCount = state.photos.length;
+        const basisText = photoCount > 1
+          ? `올려주신 ${photoCount}장의 평균 128D 얼굴 벡터`
+          : '올려주신 사진의 128D 얼굴 벡터';
+
+        if (dist <= 0.56) {
+          return `${basisText}가 ${celeb.name} 님의 실제 초상 임베딩과 매우 가깝게 일치합니다 (유사도 ${percent}% · d=${dist.toFixed(3)}). 눈매와 얼굴 중심 윤곽의 인상이 뚜렷하게 닮아 있습니다.`;
+        }
+        if (dist <= 0.65) {
+          return `${basisText} 기준 ${celeb.name} 님과 조화로운 이목구비 유사도(${percent}% · d=${dist.toFixed(3)})를 보입니다. 전체적인 분위기와 얼굴 비율 흐름이 닮은 조합입니다.`;
+        }
+        return `${basisText} 기준으로 현재 DB 내 가장 가까운 특징점을 공유하는 인물은 ${celeb.name} 님입니다 (유사도 ${percent}% · d=${dist.toFixed(3)}).`;
+      }
+
+      function renderHeroCard() {
+        const match = state.lastMatches[state.selectedHeroIndex];
+        const primaryPhoto = state.photos[0];
+        if (!match || !primaryPhoto) return;
+
+        dom.heroUserImg.src = primaryPhoto.cropDataUrl;
+        dom.heroPercent.textContent = `${match.percent}%`;
+        dom.heroDistLabel.textContent = `d = ${match.dist.toFixed(3)}`;
+        dom.heroCatLabel.textContent = getCategoryLabel(match.celeb.cat);
+        dom.heroName.textContent = match.celeb.name;
+        dom.heroSubtitle.textContent = match.celeb.sub;
+        dom.heroStory.textContent = buildMatchStory(match);
+        dom.heroMetaInfo.textContent = state.filters.popularityBoost
+          ? `128D 거리 d=${match.dist.toFixed(3)} · 인지도 가중 ON`
+          : `순수 128D 거리 d=${match.dist.toFixed(3)}`;
+
+        // 실제 연예인 사진 로드 + 실패 시 이니셜 폴백
+        dom.heroCelebInitial.textContent = (match.celeb.name || '?').slice(0, 2);
+        if (match.celeb.imageUrl) {
+          dom.heroCelebImg.classList.remove('hidden');
+          dom.heroCelebFallback.classList.add('hidden');
+          dom.heroCelebImg.onerror = () => {
+            dom.heroCelebImg.classList.add('hidden');
+            dom.heroCelebFallback.classList.remove('hidden');
+            dom.heroCelebFallback.classList.add('flex');
+          };
+          dom.heroCelebImg.src = match.celeb.imageUrl;
+        } else {
+          dom.heroCelebImg.classList.add('hidden');
+          dom.heroCelebFallback.classList.remove('hidden');
+          dom.heroCelebFallback.classList.add('flex');
+        }
+      }
+
+      function renderResults(comparedCount, usedFallbackPool) {
+        renderHeroCard();
+
+        dom.galleryCountHint.textContent = usedFallbackPool
+          ? `조건 일치 없음 · 전체 ${comparedCount}명 비교됨`
+          : `${comparedCount}명 실제 128D 비교됨`;
+
+        dom.lookalikeGrid.innerHTML = '';
+        state.lastMatches.forEach((m, idx) => {
+          const isSelected = idx === state.selectedHeroIndex;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `flex items-center gap-3 rounded-2xl border p-3 text-left transition ${
+            isSelected
+              ? 'border-[#E2BE8E] bg-[#1D2130] shadow-md shadow-[#E2BE8E]/10'
+              : 'border-[#252A38] bg-[#0D1017] hover:border-[#E2BE8E]/50 hover:bg-[#161A26]'
+          }`;
+
+          const thumbHtml = m.celeb.imageUrl
+            ? `<img src="${m.celeb.imageUrl}" alt="${m.celeb.name}" crossorigin="anonymous" class="h-12 w-12 shrink-0 rounded-xl object-cover bg-[#1A1E2A]" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';" /><div style="display:none" class="h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#1A1E2A] text-sm font-black text-[#E2BE8E]">${m.celeb.name.slice(0, 2)}</div>`
+            : `<div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#1A1E2A] text-sm font-black text-[#E2BE8E]">${m.celeb.name.slice(0, 2)}</div>`;
+
+          btn.innerHTML = `
+            ${thumbHtml}
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center justify-between gap-2">
+                <span class="truncate text-sm font-extrabold text-white">${idx + 1}. ${m.celeb.name}</span>
+                <span class="shrink-0 rounded-lg bg-[#E2BE8E]/15 px-2 py-0.5 text-xs font-black text-[#E2BE8E]">${m.percent}%</span>
+              </div>
+              <p class="mt-0.5 truncate text-[11px] font-semibold text-[#98A0B3]">${m.celeb.sub}</p>
+              <p class="mt-0.5 text-[10px] text-[#6E768A]">${getCategoryLabel(m.celeb.cat)} · d=${m.dist.toFixed(3)}</p>
+            </div>
+          `;
+
+          btn.addEventListener('click', () => {
+            state.selectedHeroIndex = idx;
+            renderResults(comparedCount, usedFallbackPool);
+          });
+          dom.lookalikeGrid.appendChild(btn);
+        });
+
+        // 보조 68-랜드마크 기하 지표 평균 렌더링
+        const avgGolden = Math.round(state.photos.reduce((s, p) => s + p.metrics.goldenScore, 0) / state.photos.length);
+        const avgSym = Math.round(state.photos.reduce((s, p) => s + p.metrics.symmetryScore, 0) / state.photos.length);
+        const avgRatio = (state.photos.reduce((s, p) => s + Number(p.metrics.aspectRatio), 0) / state.photos.length).toFixed(2);
+
+        dom.detailGoldenScore.textContent = `${avgGolden}점`;
+        dom.detailSymmetryScore.textContent = `${avgSym}%`;
+        dom.detailAspectRatio.textContent = `1 : ${avgRatio}`;
+        dom.detailSummaryText.textContent = `업로드한 ${state.photos.length}장의 68개 랜드마크 좌표 평균으로 계산한 참고 지표입니다. 닮은꼴 순위는 이 비율이 아니라 128차원 딥러닝 얼굴 벡터 거리로 결정됩니다.`;
+      }
+
+      // =========================================================================
+      // 7. 필터 칩 렌더링
+      // =========================================================================
+      function renderChipGroup(container, items, activeId, onSelect) {
+        container.innerHTML = '';
+        items.forEach((item) => {
+          const isActive = item.id === activeId;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.textContent = item.label;
+          btn.className = `shrink-0 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+            isActive
+              ? 'bg-[#E2BE8E] text-[#0B0C10]'
+              : 'border border-[#2A3040] bg-[#0D1017] text-gray-300 hover:border-[#E2BE8E]/50'
+          }`;
+          btn.addEventListener('click', () => onSelect(item.id));
+          container.appendChild(btn);
+        });
+      }
+
+      function renderAllFilters() {
+        renderChipGroup(dom.regionFilterChips, REGIONS, state.filters.region, (id) => {
+          state.filters.region = id;
+          renderAllFilters();
+          if (state.photos.length > 0 && !dom.resultSection.classList.contains('hidden')) runMatching(false);
+        });
+        renderChipGroup(dom.genderFilterChips, GENDERS, state.filters.gender, (id) => {
+          state.filters.gender = id;
+          renderAllFilters();
+          if (state.photos.length > 0 && !dom.resultSection.classList.contains('hidden')) runMatching(false);
+        });
+        renderChipGroup(dom.ageFilterChips, AGE_GROUPS, state.filters.ageGroup, (id) => {
+          state.filters.ageGroup = id;
+          renderAllFilters();
+          if (state.photos.length > 0 && !dom.resultSection.classList.contains('hidden')) runMatching(false);
+        });
+        renderChipGroup(dom.categoryFilterChips, CATEGORIES, state.filters.category, (id) => {
+          state.filters.category = id;
+          renderAllFilters();
+          if (state.photos.length > 0 && !dom.resultSection.classList.contains('hidden')) runMatching(false);
+        });
+      }
+
+      // =========================================================================
+      // 8. 공유용 결과 카드 PNG 저장 (이미지 로드 실패 시 이니셜 폴백 포함)
+      // =========================================================================
+      function wrapCanvasText(ctx, text, x, y, maxWidth, lineHeight, maxLines = 3) {
+        const chars = Array.from(text || '');
+        let line = '';
+        let lineCount = 0;
+        for (let i = 0; i < chars.length; i++) {
+          const testLine = line + chars[i];
+          if (ctx.measureText(testLine).width > maxWidth && line.length > 0) {
+            lineCount++;
+            if (lineCount >= maxLines) {
+              ctx.fillText(line.slice(0, -1) + '…', x, y);
+              return;
+            }
+            ctx.fillText(line, x, y);
+            line = chars[i];
+            y += lineHeight;
+          } else {
+            line = testLine;
+          }
+        }
+        if (line) ctx.fillText(line, x, y);
+      }
+
+      async function exportShareCardPng() {
+        const hero = state.lastMatches[state.selectedHeroIndex];
+        const primaryPhoto = state.photos[0];
+        if (!hero || !primaryPhoto) {
+          showToast('먼저 닮은꼴 분석을 실행해 주세요.');
+          return;
+        }
+
+        const canvas = document.createElement('canvas');
+        canvas.width = 1080;
+        canvas.height = 1350;
+        const ctx = canvas.getContext('2d');
+
+        // 배경
+        const bgGrad = ctx.createLinearGradient(0, 0, 1080, 1350);
+        bgGrad.addColorStop(0, '#171B26');
+        bgGrad.addColorStop(0.5, '#0F121A');
+        bgGrad.addColorStop(1, '#090B10');
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, 1080, 1350);
+
+        // 외곽 카드 프레임
+        ctx.strokeStyle = 'rgba(226, 190, 142, 0.35)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.roundRect(44, 44, 992, 1262, 42);
+        ctx.stroke();
+
+        // 상단 헤더
+        ctx.fillStyle = '#E2BE8E';
+        ctx.font = '800 28px Pretendard, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('LOOKALIKE STUDIO · REAL 128D AI MATCH', 540, 122);
+
+        const drawCoverBox = (img, x, y, size) => {
+          ctx.save();
+          ctx.beginPath();
+          ctx.roundRect(x, y, size, size, 36);
+          ctx.clip();
+          const scale = Math.max(size / img.width, size / img.height);
+          const dw = img.width * scale;
+          const dh = img.height * scale;
+          ctx.drawImage(img, x + (size - dw) / 2, y + (size - dh) / 2, dw, dh);
+          ctx.restore();
+        };
+
+        // 연예인 사진이 없거나 CORS/네트워크 오류로 로드 실패 시 이니셜 카드 렌더링
+        const drawCelebInitialFallback = (name, x, y, size) => {
+          ctx.save();
+          ctx.beginPath();
+          ctx.roundRect(x, y, size, size, 36);
+          ctx.clip();
+
+          const grad = ctx.createLinearGradient(x, y, x + size, y + size);
+          grad.addColorStop(0, '#222738');
+          grad.addColorStop(1, '#141824');
+          ctx.fillStyle = grad;
+          ctx.fillRect(x, y, size, size);
+
+          ctx.fillStyle = 'rgba(226, 190, 142, 0.14)';
+          ctx.beginPath();
+          ctx.arc(x + size / 2, y + size / 2 - 12, 92, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = '#E2BE8E';
+          ctx.font = '900 104px Pretendard, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText((name || '?').slice(0, 2), x + size / 2, y + size / 2 - 8);
+
+          ctx.fillStyle = '#98A0B3';
+          ctx.font = '700 22px Pretendard, sans-serif';
+          ctx.fillText('128D PROFILE', x + size / 2, y + size - 48);
+          ctx.restore();
+          ctx.textBaseline = 'alphabetic';
+        };
+
+        try {
+          const userImg = await loadCorsImage(primaryPhoto.cropDataUrl);
+          drawCoverBox(userImg, 120, 175, 380);
+          ctx.strokeStyle = '#E2BE8E';
+          ctx.lineWidth = 5;
+          ctx.beginPath();
+          ctx.roundRect(120, 175, 380, 380, 36);
+          ctx.stroke();
+
+          if (hero.celeb.imageUrl) {
+            try {
+              const celebImg = await loadCorsImage(hero.celeb.imageUrl);
+              drawCoverBox(celebImg, 580, 175, 380);
+            } catch (_) {
+              drawCelebInitialFallback(hero.celeb.name, 580, 175, 380);
+            }
+          } else {
+            drawCelebInitialFallback(hero.celeb.name, 580, 175, 380);
+          }
+          ctx.strokeStyle = '#32394D';
+          ctx.lineWidth = 5;
+          ctx.beginPath();
+          ctx.roundRect(580, 175, 380, 380, 36);
+          ctx.stroke();
+
+          // 중앙 매칭 배지
+          ctx.fillStyle = '#E2BE8E';
+          ctx.beginPath();
+          ctx.arc(540, 365, 62, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#0B0C10';
+          ctx.font = '900 38px Pretendard, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(`${hero.percent}%`, 540, 378);
+
+          // 이름 & 직업군 부제목
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = '900 72px Pretendard, sans-serif';
+          ctx.fillText(hero.celeb.name, 540, 685);
+
+          ctx.fillStyle = '#E2BE8E';
+          ctx.font = '700 34px Pretendard, sans-serif';
+          ctx.fillText(hero.celeb.sub, 540, 742);
+
+          // 분야 및 거리 태그
+          ctx.fillStyle = '#98A0B3';
+          ctx.font = '600 26px Pretendard, sans-serif';
+          ctx.fillText(
+            `${getCategoryLabel(hero.celeb.cat)}  ·  128D 유클리드 거리 d = ${hero.dist.toFixed(3)}`,
+            540,
+            805
+          );
+
+          // 요약 스토리 박스
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
+          ctx.beginPath();
+          ctx.roundRect(104, 860, 872, 230, 28);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(226, 190, 142, 0.22)';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+
+          ctx.fillStyle = '#E5E7EB';
+          ctx.font = '500 30px Pretendard, sans-serif';
+          wrapCanvasText(ctx, buildMatchStory(hero), 540, 932, 790, 48, 3);
+
+          // 하단 브랜딩
+          ctx.fillStyle = '#7B8396';
+          ctx.font = '600 24px Pretendard, sans-serif';
+          ctx.fillText('100% 브라우저 로컬 AI 분석 · LOOKALIKE STUDIO', 540, 1235);
+
+          const dataUrl = canvas.toDataURL('image/png');
+          dom.pngPreviewImg.src = dataUrl;
+          dom.pngPreviewModal.classList.remove('hidden');
+          dom.pngPreviewModal.classList.add('flex');
+          document.body.classList.add('modal-open');
+
+          const a = document.createElement('a');
+          a.href = dataUrl;
+          a.download = `lookalike_${hero.celeb.name}_${hero.percent}pct.png`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          showToast('공유용 결과 카드 PNG를 생성했습니다.');
+        } catch (err) {
+          console.error(err);
+          showToast('PNG 카드 생성 중 오류가 발생했습니다.');
+        }
+      }
+
+      // =========================================================================
+      // 9. 카메라 및 DB 관리 모달
+      // =========================================================================
+      async function openCameraModal() {
+        if (state.extracting) return;
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showToast('이 브라우저에서는 카메라 촬영을 지원하지 않습니다.');
+          return;
+        }
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: 'user', width: { ideal: 720 }, height: { ideal: 540 } },
+            audio: false
+          });
+          state.cameraStream = stream;
+          dom.cameraVideo.srcObject = stream;
+          dom.cameraModal.classList.remove('hidden');
+          dom.cameraModal.classList.add('flex');
+          document.body.classList.add('modal-open');
+        } catch (_) {
+          showToast('카메라 권한이 거부되었거나 장치를 열 수 없습니다.');
+        }
+      }
+
+      function closeCameraModal() {
+        if (state.cameraStream) {
+          state.cameraStream.getTracks().forEach((t) => t.stop());
+          state.cameraStream = null;
+        }
+        dom.cameraVideo.srcObject = null;
+        dom.cameraModal.classList.add('hidden');
+        dom.cameraModal.classList.remove('flex');
+        document.body.classList.remove('modal-open');
+      }
+
+      function closePngModal() {
+        dom.pngPreviewModal.classList.add('hidden');
+        dom.pngPreviewModal.classList.remove('flex');
+        document.body.classList.remove('modal-open');
+      }
+
+      function openDbModal() {
+        dom.dbModalOverlay.classList.remove('hidden');
+        dom.dbModalOverlay.classList.add('flex');
+        document.body.classList.add('modal-open');
+        renderDbModalFilters();
+        renderDbModalList();
+        dom.dbSearchInput.focus();
+      }
+
+      function closeDbModal() {
+        dom.dbModalOverlay.classList.add('hidden');
+        dom.dbModalOverlay.classList.remove('flex');
+        document.body.classList.remove('modal-open');
+      }
+
+      function renderDbModalFilters() {
+        renderChipGroup(dom.dbFilterChips, CATEGORIES, state.dbModalCategory, (id) => {
+          state.dbModalCategory = id;
+          renderDbModalFilters();
+          renderDbModalList();
+        });
+      }
+
+      function renderDbModalList() {
+        const q = (dom.dbSearchInput.value || '').trim().toLowerCase();
+        const list = state.celebDb.filter((c) => {
+          if (state.dbModalCategory !== 'all' && c.cat !== state.dbModalCategory) return false;
+          if (!q) return true;
+          return c.name.toLowerCase().includes(q) || c.sub.toLowerCase().includes(q);
+        });
+
+        dom.dbResultList.innerHTML = '';
+        if (list.length === 0) {
+          dom.dbResultList.innerHTML = '<p class="py-10 text-center text-xs text-[#98A0B3]">일치하는 128D 임베딩 데이터가 없습니다.</p>';
+          return;
+        }
+
+        list.slice(0, 150).forEach((c) => {
+          const row = document.createElement('div');
+          row.className = 'flex items-center justify-between gap-3 rounded-2xl border border-[#252A38] bg-[#0D1017] p-2.5';
+          const thumb = c.imageUrl
+            ? `<img src="${c.imageUrl}" alt="${c.name}" crossorigin="anonymous" class="h-10 w-10 shrink-0 rounded-xl object-cover bg-[#1A1E2A]" />`
+            : `<div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#1A1E2A] text-xs font-black text-[#E2BE8E]">${c.name.slice(0, 2)}</div>`;
+          row.innerHTML = `
+            <div class="flex min-w-0 items-center gap-2.5">
+              ${thumb}
+              <div class="min-w-0">
+                <p class="truncate text-xs font-extrabold text-white">${c.name}</p>
+                <p class="truncate text-[11px] text-[#98A0B3]">${c.sub}</p>
+              </div>
+            </div>
+            <div class="flex shrink-0 items-center gap-1.5">
+              <span class="rounded-md bg-[#1A1E2A] px-1.5 py-0.5 text-[10px] font-bold text-gray-300">${c.region === 'global' ? '해외' : '한국'}</span>
+              <span class="rounded-lg border border-[#2A3040] bg-[#13161F] px-2 py-1 text-[10px] font-bold text-[#E2BE8E]">${getCategoryLabel(c.cat)}</span>
+            </div>
+          `;
+          dom.dbResultList.appendChild(row);
+        });
+      }
+
+      // =========================================================================
+      // 10. 이벤트 바인딩 및 앱 시작
+      // =========================================================================
+      function bindEvents() {
+        // 파일 선택
+        dom.photoInput.addEventListener('change', (e) => {
+          if (e.target.files && e.target.files.length > 0) {
+            handleFiles(e.target.files);
+          }
+          e.target.value = '';
+        });
+
+        // 라벨 키보드 접근성
+        dom.photoInputLabel.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            if (!state.extracting) dom.photoInput.click();
+          }
+        });
+
+        // 드래그 앤 드롭
+        ['dragenter', 'dragover'].forEach((evt) => {
+          dom.dropZone.addEventListener(evt, (e) => {
+            e.preventDefault();
+            if (!state.extracting) dom.dropZone.classList.add('dropzone-active');
+          });
+        });
+        ['dragleave', 'drop'].forEach((evt) => {
+          dom.dropZone.addEventListener(evt, (e) => {
+            e.preventDefault();
+            dom.dropZone.classList.remove('dropzone-active');
+          });
+        });
+        dom.dropZone.addEventListener('drop', (e) => {
+          if (e.dataTransfer && e.dataTransfer.files) {
+            handleFiles(e.dataTransfer.files);
+          }
+        });
+
+        // Ctrl+V 붙여넣기
+        window.addEventListener('paste', (e) => {
+          const items = e.clipboardData && e.clipboardData.items;
+          if (!items) return;
+          const files = [];
+          for (const item of items) {
+            if (item.type && item.type.startsWith('image/')) {
+              const f = item.getAsFile();
+              if (f) files.push(f);
+            }
+          }
+          if (files.length > 0) handleFiles(files);
+        });
+
+        // 사진 모두 삭제
+        dom.clearAllPhotosBtn.addEventListener('click', () => {
+          if (state.extracting) return;
+          state.photos = [];
+          renderPhotoStrip();
+          dom.resultSection.classList.add('hidden');
+          showToast('업로드한 사진을 모두 삭제했습니다.');
+        });
+
+        // 메인 분석 실행
+        dom.runMatchBtn.addEventListener('click', () => runMatching(true));
+
+        // 인지도 가중 토글
+        dom.popularityToggleBtn.addEventListener('click', () => {
+          state.filters.popularityBoost = !state.filters.popularityBoost;
+          const active = state.filters.popularityBoost;
+          dom.popularityToggleBtn.setAttribute('aria-checked', String(active));
+          dom.popularityToggleBtn.classList.toggle('bg-[#E2BE8E]', active);
+          dom.popularityToggleBtn.classList.toggle('bg-[#30374A]', !active);
+          dom.popularityToggleKnob.classList.toggle('translate-x-5', active);
+          dom.popularityToggleKnob.classList.toggle('translate-x-1', !active);
+          if (state.photos.length > 0 && !dom.resultSection.classList.contains('hidden')) {
+            runMatching(false);
+          }
+        });
+
+        // 백그라운드 자동 확장 일시정지/재개 토글
+        dom.toggleAutoExpandBtn.addEventListener('click', () => {
+          state.autoExpandPaused = !state.autoExpandPaused;
+          dom.toggleAutoExpandBtn.textContent = state.autoExpandPaused ? '계속 확장하기' : '확장 일시정지';
+          if (state.autoExpandPaused) {
+            saveDbToCache();
+            updateEngineStatus(
+              `자동 확장 일시정지됨 (현재 ${state.celebDb.length.toLocaleString('ko-KR')}명으로 즉시 매칭 가능)`,
+              '일시정지',
+              Math.min(99, Math.round((state.celebDb.length / MAX_BROWSER_AUTO_TARGET) * 100)),
+              'ready'
+            );
+          }
+        });
+
+        // PNG 저장 및 모달 닫기
+        dom.saveHeroPngBtn.addEventListener('click', exportShareCardPng);
+        dom.closePngModalBtn.addEventListener('click', closePngModal);
+        dom.pngPreviewModal.addEventListener('click', (e) => {
+          if (e.target === dom.pngPreviewModal) closePngModal();
+        });
+
+        // 카메라 모달
+        dom.openCameraBtn.addEventListener('click', openCameraModal);
+        dom.closeCameraBtn.addEventListener('click', closeCameraModal);
+        dom.captureCameraBtn.addEventListener('click', () => {
+          if (state.extracting) return;
+          const v = dom.cameraVideo;
+          if (!v.videoWidth) return;
+          const c = document.createElement('canvas');
+          c.width = v.videoWidth;
+          c.height = v.videoHeight;
+          c.getContext('2d').drawImage(v, 0, 0);
+          const img = new Image();
+          img.onload = async () => {
+            closeCameraModal();
+            setExtractionLock(true);
+            try {
+              const ok = await processUserImage(img, 1, 1);
+              if (ok) showToast(`촬영 사진 128D 추출 완료! (총 ${state.photos.length}장)`);
+            } finally {
+              setExtractionLock(false);
+            }
+          };
+          img.src = c.toDataURL('image/jpeg', 0.92);
+        });
+
+        // DB 관리 모달
+        dom.openDbModalBtn.addEventListener('click', openDbModal);
+        dom.closeDbModalBtn.addEventListener('click', closeDbModal);
+        dom.dbModalOverlay.addEventListener('click', (e) => {
+          if (e.target === dom.dbModalOverlay) closeDbModal();
+        });
+        dom.dbSearchInput.addEventListener('input', renderDbModalList);
+
+        // JSON 불러오기
+        dom.jsonUploadInput.addEventListener('change', (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+            try {
+              const parsed = JSON.parse(ev.target.result);
+              const list = Array.isArray(parsed) ? parsed : parsed.celebrities;
+              const normalized = normalizeEmbeddingRecords(list);
+              if (normalized.length === 0) {
+                showToast('유효한 128D 임베딩 JSON 형식이 아닙니다.');
+                return;
+              }
+              state.celebDb = normalized;
+              updateDbCountUi();
+              saveDbToCache();
+              renderDbModalList();
+              updateEngineStatus(
+                `JSON 불러오기 완료 (${normalized.length}명의 실제 128D 벡터 적용됨)`,
+                '준비 완료',
+                100,
+                'ready'
+              );
+              showToast(`${normalized.length}명의 128D 임베딩을 불러왔습니다.`);
+            } catch (_) {
+              showToast('JSON 파일을 읽는 중 오류가 발생했습니다.');
+            }
+          };
+          reader.readAsText(file, 'utf-8');
+          e.target.value = '';
+        });
+
+        // JSON 내보내기
+        dom.exportJsonBtn.addEventListener('click', () => {
+          if (state.celebDb.length === 0) {
+            showToast('내보낼 128D 임베딩 데이터가 없습니다.');
+            return;
+          }
+          const payload = {
+            version: '2.0',
+            model: 'vladmandic-face-api-resnet34-128d',
+            generatedAt: new Date().toISOString(),
+            count: state.celebDb.length,
+            celebrities: state.celebDb.map((c) => ({
+              ...c,
+              descriptor: Array.from(c.descriptor, (v) => Number(v.toFixed(6)))
+            }))
+          };
+          const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = 'celeb_embeddings.json';
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+          showToast('celeb_embeddings.json 파일을 다운로드했습니다.');
+        });
+
+        // 한국·해외 대량 자동 확장 실행
+        dom.rebuildWikiEmbeddingsBtn.addEventListener('click', () => {
+          if (!state.modelsReady) {
+            showToast('AI 모델 로딩 후 다시 시도해 주세요.');
+            return;
+          }
+          closeDbModal();
+          runAutoExpansionPipeline(false);
+        });
+
+        // ESC 키로 열린 모달 닫기
+        window.addEventListener('keydown', (e) => {
+          if (e.key !== 'Escape') return;
+          if (!dom.dbModalOverlay.classList.contains('hidden')) closeDbModal();
+          if (!dom.cameraModal.classList.contains('hidden')) closeCameraModal();
+          if (!dom.pngPreviewModal.classList.contains('hidden')) closePngModal();
+        });
+      }
+
+      async function initApp() {
+        renderAllFilters();
+        bindEvents();
+
+        try {
+          await loadAiModels();
+          const loadedJson = await tryLoadHostedJson();
+          if (!loadedJson) {
+            const loadedCache = await tryLoadIdbCache();
+            if (loadedCache && state.celebDb.length >= 100) {
+              updateEngineStatus(
+                `저장된 실제 128D DB ${state.celebDb.length.toLocaleString('ko-KR')}명 로드 완료 (백그라운드 추가 확장 진행)`,
+                '준비 완료',
+                100,
+                'ready'
+              );
+            }
+            // 기존 캐시에 이어서 최대 2,000명까지 백그라운드 자동 확장 (사진 업로드는 즉시 가능)
+            runAutoExpansionPipeline(false);
+          }
+        } catch (err) {
+          console.error(err);
+          updateEngineStatus(
+            `AI 모델 로딩 오류: ${err.message || '네트워크 상태를 확인해 주세요.'}`,
+            '오류',
+            100,
+            'error'
+          );
+          showToast('AI 모델 로딩에 실패했습니다. 새로고침 후 다시 시도해 주세요.');
+        }
+      }
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initApp);
+      } else {
+        initApp();
+      }
+    })();
+  </script>
+</body>
+</html>
